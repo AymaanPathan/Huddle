@@ -21,17 +21,25 @@
     "tunnel": "ngrok http 3000",
     "webhook": "tsx --env-file=.env scripts/set-webhook.ts",
     "webhook:trial": "tsx --env-file=.env.trial scripts/set-webhook.ts",
-    "webhook:paid": "tsx --env-file=.env.paid scripts/set-webhook.ts"
+    "webhook:paid": "tsx --env-file=.env.paid scripts/set-webhook.ts",
+    "call:trial": "tsx --env-file=.env.trial scripts/call-me.ts",
+    "call:paid": "tsx --env-file=.env.paid scripts/call-me.ts",
+    "chat": "tsx --env-file-if-exists=.env.paid scripts/chat.ts",
+    "simulate": "tsx --env-file-if-exists=.env.paid scripts/simulate-call.ts"
   },
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "express": "^5.3.0",
-    "twilio": "^6.4.0"
+    "twilio": "^6.4.0",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "tsx": "^4.23.15",
