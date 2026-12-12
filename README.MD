@@ -46,6 +46,9 @@ cp .env.example .env      # then fill in your Twilio details
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the server with auto-reload (TypeScript via tsx) |
+| `npm run chat` | Talk to the phone AI by typing (no phone call, no Twilio cost) |
+| `npm run simulate` | Pretend to be Twilio and drive a full call through the local server |
+| `npm run call:paid -- +91…` | Have Twilio call your phone |
 | `npm run check` | Type-check and lint |
 | `npm run lint:fix` | Auto-fix lint issues |
 | `npm run build` / `npm start` | Compile to `dist/` and run the compiled server |
@@ -61,7 +64,8 @@ npm run dev:paid    &&   npm run webhook:paid
 
 ## Built with
 
-- Twilio Programmable Voice (more Twilio products are added as the build progresses)
+- Twilio Programmable Voice and **ConversationRelay** (real-time speech-to-text and text-to-speech over WebSocket), with Deepgram transcription and ElevenLabs voices
+- Claude (Anthropic) for the conversation, streamed token by token so speech starts quickly
 - Node.js, Express, TypeScript, ESLint
 
 ## License
