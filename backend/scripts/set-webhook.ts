@@ -17,9 +17,17 @@ if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_PHONE_NUMBER || !PUBLIC
 const base = PUBLIC_URL.replace(/\/$/, '');
 const client = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
 
-const [number] = await client.incomingPhoneNumbers.list({ phoneNumber: TWILIO_PHONE_NUMBER, limit: 1 });
+const owned = await client.incomingPhoneNumbers.list({ limit: 50 });
+const number = owned.find((n) => n.phoneNumber === TWILIO_PHONE_NUMBER);
 if (!number) {
+  const account = await client.api.v2010.accounts(TWILIO_ACCOUNT_SID).fetch();
   console.error(`${TWILIO_PHONE_NUMBER} is not a number on this Twilio account.`);
+  console.error(`Account: "${account.friendlyName}" (${account.type}, ${account.status})`);
+  console.error(
+    owned.length
+      ? `Numbers on this account: ${owned.map((n) => n.phoneNumber).join(', ')}`
+      : 'This account has no phone numbers yet. Buy one under Phone Numbers > Manage > Buy a number.',
+  );
   process.exit(1);
 }
 
