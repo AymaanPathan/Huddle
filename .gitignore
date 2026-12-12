@@ -1,0 +1,72 @@
+# ── Dependencies ─────────────────────────────
+node_modules/
+.pnpm-store/
+.yarn/
+.npm/
+
+# ── Secrets & environment files ──────────────
+# Real .env files hold Twilio keys: never commit them
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Build output ─────────────────────────────
+dist/
+build/
+out/
+.next/
+.nuxt/
+.vite/
+.turbo/
+.vercel/
+.netlify/
+*.tsbuildinfo
+
+# ── Logs ─────────────────────────────────────
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── Testing & coverage ───────────────────────
+coverage/
+.nyc_output/
+
+# ── Caches ───────────────────────────────────
+.cache/
+.eslintcache
+.parcel-cache/
+
+# ── Local databases ──────────────────────────
+*.sqlite
+*.sqlite3
+*.db
+
+# ── Call recordings & media (may contain personal data) ──
+recordings/
+*.wav
+*.mp3
+
+# ── Editors & IDEs ───────────────────────────
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# ── OS files ─────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Private notes ────────────────────────────
+docs/plan.md
+
+# ── Tools ────────────────────────────────────
+ngrok.yml
+.claude/settings.local.json

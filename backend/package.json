@@ -1,0 +1,41 @@
+{
+  "name": "huddle-backend",
+  "version": "0.1.0",
+  "description": "Huddle phone care assistant: Twilio voice server",
+  "private": true,
+  "type": "module",
+  "main": "dist/server.js",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "dev:trial": "tsx watch --env-file=.env.trial src/server.ts",
+    "dev:paid": "tsx watch --env-file=.env.paid src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file=.env dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "check": "npm run typecheck && npm run lint",
+    "tunnel": "ngrok http 3000",
+    "webhook": "tsx --env-file=.env scripts/set-webhook.ts",
+    "webhook:trial": "tsx --env-file=.env.trial scripts/set-webhook.ts",
+    "webhook:paid": "tsx --env-file=.env.paid scripts/set-webhook.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.3.0",
+    "twilio": "^6.4.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
