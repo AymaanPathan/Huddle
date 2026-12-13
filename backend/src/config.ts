@@ -26,9 +26,6 @@ export type VoiceMode = (typeof VOICE_MODES)[number];
 export const CALL_LANGUAGES = ['multi', 'hi-IN', 'en-US'] as const;
 export type CallLanguage = (typeof CALL_LANGUAGES)[number];
 
-export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
-export type Effort = (typeof EFFORT_LEVELS)[number];
-
 export interface Config {
   port: number;
   accountLabel: string;
@@ -40,10 +37,6 @@ export interface Config {
     accountSid: string;
     authToken: string;
     phoneNumber: string;
-  };
-  ai: {
-    model: string;
-    effort: Effort;
   };
   voice: {
     language: CallLanguage;
@@ -63,11 +56,6 @@ export const config: Config = {
     accountSid: required('TWILIO_ACCOUNT_SID'),
     authToken: required('TWILIO_AUTH_TOKEN'),
     phoneNumber: required('TWILIO_PHONE_NUMBER'),
-  },
-  ai: {
-    model: process.env.HUDDLE_AI_MODEL ?? 'claude-opus-5-5',
-    // Voice needs fast replies: low effort keeps thinking short.
-    effort: oneOf('HUDDLE_AI_EFFORT', EFFORT_LEVELS, 'low'),
   },
   voice: {
     language: oneOf('CALL_LANGUAGE', CALL_LANGUAGES, 'multi'),

@@ -1,5 +1,5 @@
-import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
+import type { ToolDefinition } from './providers/types.js';
 
 export const SITUATION_CATEGORIES = [
   'emergency_fall',
@@ -11,7 +11,7 @@ export const SITUATION_CATEGORIES = [
 
 export const URGENCY_LEVELS = ['critical', 'high', 'medium', 'low'] as const;
 
-/** Runtime validation for the tool input (the streaming parser is tolerant, so we check). */
+/** Runtime validation for the tool input (models can send invalid fields, so we check). */
 export const SituationSchema = z.object({
   category: z.enum(SITUATION_CATEGORIES),
   urgency: z.enum(URGENCY_LEVELS),
@@ -24,14 +24,12 @@ export type Situation = z.infer<typeof SituationSchema>;
 
 export const REPORT_SITUATION_TOOL = 'report_situation';
 
-export const tools: Anthropic.Beta.BetaTool[] = [
+export const tools: ToolDefinition[] = [
   {
     name: REPORT_SITUATION_TOOL,
     description:
       "Record why the parent is calling so the care plan can act on it (alert family, call someone, log it). Call it as soon as you understand the situation, and again only if it clearly changes.",
-    strict: true,
-    eager_input_streaming: true,
-    input_schema: {
+    schema: {
       type: 'object',
       additionalProperties: false,
       required: ['category', 'urgency', 'summary', 'parent_state', 'person_requested'],

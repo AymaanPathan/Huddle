@@ -2,15 +2,18 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import twilio from 'twilio';
 import { WebSocketServer } from 'ws';
+import type { AiProvider } from '../ai/providers/types.js';
 import { config, relayUrl } from '../config.js';
 import { handleRelaySession } from './session.js';
 
 const RELAY_PATH = '/relay';
 
 /** Accepts ConversationRelay WebSocket connections on /relay. */
-export function attachRelayServer(server: Server): void {
+export function attachRelayServer(server: Server, provider: AiProvider): void {
   const wss = new WebSocketServer({ noServer: true });
-  wss.on('connection', handleRelaySession);
+  wss.on('connection', (ws) => {
+    handleRelaySession(ws, provider);
+  });
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;

@@ -65,7 +65,7 @@ npm run dev:paid    &&   npm run webhook:paid
 ## Built with
 
 - Twilio Programmable Voice and **ConversationRelay** (real-time speech-to-text and text-to-speech over WebSocket), with Deepgram transcription and ElevenLabs voices
-- Claude (Anthropic) for the conversation, streamed token by token so speech starts quickly
+- A switchable AI for the conversation: Groq, NVIDIA or Claude (set `AI_PROVIDER`), streamed token by token so speech starts quickly
 - Node.js, Express, TypeScript, ESLint
 
 ## License

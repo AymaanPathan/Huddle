@@ -1,7 +1,8 @@
 // Talk to the phone AI by typing, before spending money on calls.
-// Only needs Claude credentials (ANTHROPIC_API_KEY or `ant auth login`).
+// Only needs the API key of the AI you use.
 //
-// Usage: npm run chat
+// Usage: npm run chat             (uses AI_PROVIDER from .env.paid)
+//        npm run chat -- nvidia   (try another one: groq, nvidia, claude)
 // Type as if you were Dad on the phone, e.g. "bathroom mein gir gaya hoon".
 // Type /quit to exit.
 
@@ -9,23 +10,22 @@ import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { CallAgent } from '../src/ai/agent.js';
 import { welcomeGreeting } from '../src/ai/prompts.js';
+import { createProvider } from '../src/ai/providers/index.js';
 import { demoProfile } from '../src/demo/profile.js';
 
-const effort = (process.env.HUDDLE_AI_EFFORT ?? 'low') as 'low' | 'medium' | 'high';
-const model = process.env.HUDDLE_AI_MODEL ?? 'claude-opus-5-5';
+const provider = createProvider(process.argv[2]);
 
 const agent = new CallAgent({
   callSid: 'text-chat',
   profile: demoProfile,
-  model,
-  effort,
+  provider,
   onSituation: (s) => {
     console.log(`\n  ↳ [report_situation] ${s.category} (${s.urgency}): ${s.summary}`);
     console.log(`    state: ${s.parent_state}${s.person_requested ? ` · wants: ${s.person_requested}` : ''}`);
   },
 });
 
-console.log(`Huddle text chat (${model}, effort ${effort}). Type /quit to exit.\n`);
+console.log(`Huddle text chat (${provider.name}: ${provider.model}). Type /quit to exit.\n`);
 console.log(`AI: ${welcomeGreeting(demoProfile)}`);
 
 const rl = createInterface({ input, output });

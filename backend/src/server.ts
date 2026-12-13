@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import express from 'express';
+import { createProvider } from './ai/providers/index.js';
 import { config } from './config.js';
 import { events } from './events.js';
 import { attachRelayServer } from './relay/server.js';
@@ -26,7 +27,9 @@ events.on('situation', ({ callSid, situation }) => {
 });
 
 const server = createServer(app);
-attachRelayServer(server);
+// Created at startup so a missing AI key fails here, not during a call.
+const provider = config.voiceMode === 'ai' ? createProvider() : null;
+if (provider) attachRelayServer(server, provider);
 
 server.listen(config.port, () => {
   console.log(`Huddle backend on http://localhost:${config.port} (account: ${config.accountLabel}, voice: ${config.voiceMode})`);
@@ -35,7 +38,7 @@ server.listen(config.port, () => {
     return;
   }
   console.log(`Twilio voice webhook: ${config.publicUrl}/voice/incoming`);
-  if (config.voiceMode === 'ai') {
-    console.log(`AI model: ${config.ai.model} (effort ${config.ai.effort}), language: ${config.voice.language}`);
+  if (provider) {
+    console.log(`AI: ${provider.name} (${provider.model}), language: ${config.voice.language}`);
   }
 });

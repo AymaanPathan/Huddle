@@ -1,59 +1,44 @@
-import Anthropic from '@anthropic-ai/sdk';
-import type { BetaMessageStream } from '@anthropic-ai/sdk/lib/BetaMessageStream';
 import type { ParentProfile } from '../demo/profile.js';
 import { systemPrompt } from './prompts.js';
+import type { AiProvider, ChatMessage, ToolCall, ToolResult } from './providers/types.js';
 import { REPORT_SITUATION_TOOL, SituationSchema, tools } from './tools.js';
 import type { Situation } from './tools.js';
-
-type MessageParam = Anthropic.Beta.BetaMessageParam;
-type ToolUseBlock = Anthropic.Beta.BetaToolUseBlock;
-type ToolResultBlockParam = Anthropic.Beta.BetaToolResultBlockParam;
-type MessageStream = BetaMessageStream;
 
 export interface AgentOptions {
   callSid: string;
   profile: ParentProfile;
-  model: string;
-  effort: 'low' | 'medium' | 'high';
+  provider: AiProvider;
   /** Called whenever the model reports (or updates) the situation. */
   onSituation: (situation: Situation) => void;
-  client?: Anthropic;
 }
 
 interface ActiveTurn {
-  stream: MessageStream | null;
-  aborted: boolean;
-  /** Text streamed to the caller in the current model request. */
+  controller: AbortController;
+  /** Everything sent to the caller since the last completed model request. */
   streamedText: string;
+  /** Whether the caller has been given anything to hear this turn. */
+  spoke: boolean;
 }
 
-/** Model requests per caller turn: reply, or tool call + reply. Guards against loops. */
+/** Model requests per caller turn: tool call(s), then a reply. Guards against loops. */
 const MAX_REQUESTS_PER_TURN = 3;
 
 const FALLBACK_REPLY = 'माफ़ कीजिए, एक पल रुकिए। मैं आपके साथ हूँ।';
 
 /**
- * One phone conversation with the parent.
+ * One phone conversation with the parent, on any AI provider.
  *
- * Streams Claude's reply token by token (so speech starts quickly), stops the
+ * Streams the reply token by token (so speech starts quickly), stops the
  * moment the caller interrupts, and turns report_situation tool calls into
- * structured events. The conversation history is append-only.
- *
- * Uses server-side fallbacks: if a safety classifier declines a reply (medical
- * talk can trip one), the API re-runs it on a fallback model in the same call,
- * so the caller is never left without an answer.
+ * structured events. The caller always hears something, even if the AI fails.
  */
 export class CallAgent {
-  private readonly client: Anthropic;
-  private readonly system: Anthropic.Beta.BetaTextBlockParam[];
-  private readonly messages: MessageParam[] = [];
+  private readonly system: string;
+  private readonly messages: ChatMessage[] = [];
   private turn: ActiveTurn | null = null;
 
   constructor(private readonly options: AgentOptions) {
-    this.client = options.client ?? new Anthropic();
-    this.system = [
-      { type: 'text', text: systemPrompt(options.profile), cache_control: { type: 'ephemeral' } },
-    ];
+    this.system = systemPrompt(options.profile);
   }
 
   /**
@@ -63,103 +48,102 @@ export class CallAgent {
   async respond(callerText: string, onToken: (token: string) => void): Promise<boolean> {
     if (this.turn) this.interrupt();
 
-    const turn: ActiveTurn = { stream: null, aborted: false, streamedText: '' };
+    const turn: ActiveTurn = { controller: new AbortController(), streamedText: '', spoke: false };
+    const { signal } = turn.controller;
     this.turn = turn;
-    this.messages.push({ role: 'user', content: callerText });
+    this.messages.push({ role: 'user', text: callerText });
 
     try {
-      for (let request = 0; request < MAX_REQUESTS_PER_TURN; request++) {
+      for (let request = 1; request <= MAX_REQUESTS_PER_TURN; request++) {
         turn.streamedText = '';
-        const stream = this.client.beta.messages.stream({
-          model: this.options.model,
-          max_tokens: 4096,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
+        const { message, refused } = await this.options.provider.complete({
           system: this.system,
-          tools,
           messages: this.messages,
-          output_config: { effort: this.options.effort },
+          tools,
+          allowTools: request < MAX_REQUESTS_PER_TURN,
+          signal,
+          onText: (delta) => {
+            if (signal.aborted) return;
+            turn.streamedText += delta;
+            if (delta.trim()) turn.spoke = true;
+            onToken(delta);
+          },
         });
-        turn.stream = stream;
+        if (signal.aborted) return false;
 
-        stream.on('text', (delta) => {
-          if (turn.aborted) return;
-          turn.streamedText += delta;
-          onToken(delta);
-        });
-
-        const message = await stream.finalMessage();
-        if (turn.aborted) return false;
-
-        if (message.stop_reason === 'refusal') {
-          // The whole fallback chain declined. Never leave the caller in silence.
-          console.warn(`[${this.options.callSid}] reply refused: ${message.stop_details?.category ?? 'no category'}`);
-          onToken(FALLBACK_REPLY);
-          this.messages.push({ role: 'assistant', content: FALLBACK_REPLY });
-          return true;
+        if (refused) {
+          console.warn(`[${this.options.callSid}] ${this.options.provider.name} declined to reply`);
+          break;
         }
 
-        this.messages.push({ role: 'assistant', content: message.content });
+        if (message.toolCalls.length === 0) {
+          if (message.text.trim()) this.messages.push(message);
+          break;
+        }
 
-        const toolUses = message.content.filter((b): b is ToolUseBlock => b.type === 'tool_use');
-        if (toolUses.length === 0 || message.stop_reason !== 'tool_use') return true;
-
-        this.messages.push({ role: 'user', content: toolUses.map((t) => this.runTool(t)) });
+        this.messages.push(message, { role: 'tool', results: message.toolCalls.map((call) => this.runTool(call)) });
       }
-      return true;
     } catch (err) {
-      if (turn.aborted) return false;
+      if (signal.aborted) return false;
       this.logError(err);
-      onToken(FALLBACK_REPLY);
-      return true;
+      // Cut off mid-sentence: still tell the caller we are here.
+      turn.spoke = false;
     } finally {
       if (this.turn === turn) this.turn = null;
     }
+
+    if (!turn.spoke) {
+      onToken(FALLBACK_REPLY);
+      this.messages.push({ role: 'assistant', text: FALLBACK_REPLY, toolCalls: [] });
+    }
+    return true;
   }
 
   /**
-   * Stops the reply in progress (the caller started talking).
-   * Records what was actually heard so the model knows where it was cut off.
+   * The caller started talking over the AI. Stops the reply if it is still
+   * being written, and records only what the caller actually heard.
    */
   interrupt(heardByCaller?: string): void {
     const turn = this.turn;
-    if (!turn) return;
-    turn.aborted = true;
-    turn.stream?.abort();
-    this.turn = null;
+    if (turn) {
+      turn.controller.abort();
+      this.turn = null;
+      const heard = (heardByCaller ?? turn.streamedText).trim();
+      if (heard) this.messages.push({ role: 'assistant', text: `${heard} …`, toolCalls: [] });
+      return;
+    }
 
-    const heard = (heardByCaller ?? turn.streamedText).trim();
-    if (heard) {
-      this.messages.push({ role: 'assistant', content: `${heard} …` });
+    // Usually the text is finished long before it has been spoken, so the
+    // full reply is already in the history: shorten it to what was heard.
+    const heard = heardByCaller?.trim();
+    const last = this.messages.at(-1);
+    if (heard && last?.role === 'assistant' && last.toolCalls.length === 0) {
+      this.messages[this.messages.length - 1] = { role: 'assistant', text: `${heard} …`, toolCalls: [] };
     }
   }
 
-  private runTool(tool: ToolUseBlock): ToolResultBlockParam {
-    if (tool.name !== REPORT_SITUATION_TOOL) {
-      return { type: 'tool_result', tool_use_id: tool.id, is_error: true, content: `Unknown tool ${tool.name}` };
+  private runTool(call: ToolCall): ToolResult {
+    if (call.name !== REPORT_SITUATION_TOOL) {
+      return { callId: call.id, isError: true, content: `Unknown tool ${call.name}` };
     }
 
-    // The streaming parser is tolerant of truncated JSON, so validate before acting.
-    const parsed = SituationSchema.safeParse(tool.input);
+    const parsed = SituationSchema.safeParse(call.input);
     if (!parsed.success) {
       return {
-        type: 'tool_result',
-        tool_use_id: tool.id,
-        is_error: true,
+        callId: call.id,
+        isError: true,
         content: `INVALID_INPUT: ${parsed.error.message}. Call ${REPORT_SITUATION_TOOL} again with valid fields.`,
       };
     }
 
     this.options.onSituation(parsed.data);
-    return { type: 'tool_result', tool_use_id: tool.id, content: toolResultText(parsed.data) };
+    return { callId: call.id, isError: false, content: toolResultText(parsed.data) };
   }
 
   private logError(err: unknown): void {
-    const prefix = `[${this.options.callSid}] Claude request failed:`;
-    if (err instanceof Anthropic.RateLimitError) console.error(prefix, 'rate limited');
-    else if (err instanceof Anthropic.AuthenticationError) console.error(prefix, 'invalid credentials (check ANTHROPIC_API_KEY)');
-    else if (err instanceof Anthropic.APIError) console.error(prefix, `API error ${String(err.status)}: ${err.message}`);
-    else console.error(prefix, err);
+    const { name, model } = this.options.provider;
+    const reason = err instanceof Error ? err.message : String(err);
+    console.error(`[${this.options.callSid}] ${name} (${model}) request failed: ${reason}`);
   }
 }
 

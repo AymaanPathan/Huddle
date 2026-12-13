@@ -1,6 +1,6 @@
 import type { WebSocket } from 'ws';
 import { CallAgent } from '../ai/agent.js';
-import { config } from '../config.js';
+import type { AiProvider } from '../ai/providers/types.js';
 import { demoProfile } from '../demo/profile.js';
 import { events } from '../events.js';
 import type { RelayInbound, RelayOutbound } from '../types/twilio.js';
@@ -9,7 +9,7 @@ import type { RelayInbound, RelayOutbound } from '../types/twilio.js';
  * Handles one ConversationRelay WebSocket: Twilio sends us what the caller
  * said (already transcribed) and we stream back text for it to speak.
  */
-export function handleRelaySession(ws: WebSocket): void {
+export function handleRelaySession(ws: WebSocket, provider: AiProvider): void {
   let agent: CallAgent | null = null;
   let callSid = 'unknown';
 
@@ -37,8 +37,7 @@ export function handleRelaySession(ws: WebSocket): void {
         agent = new CallAgent({
           callSid,
           profile: demoProfile,
-          model: config.ai.model,
-          effort: config.ai.effort,
+          provider,
           onSituation: (situation) => {
             events.emit('situation', { callSid, situation, at: new Date() });
           },
