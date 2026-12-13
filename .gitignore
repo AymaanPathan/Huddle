@@ -41,7 +41,8 @@ coverage/
 .eslintcache
 .parcel-cache/
 
-# ── Local databases ──────────────────────────
+# ── Local databases and family phone numbers ──
+backend/data/
 *.sqlite
 *.sqlite3
 *.db

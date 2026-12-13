@@ -1,9 +1,7 @@
 // Points your Twilio phone number at this server, so you don't have to
 // paste URLs into the Twilio Console every time ngrok gives you a new one.
 //
-// Usage: npm run webhook        (uses .env)
-//        npm run webhook:trial  (uses .env.trial)
-//        npm run webhook:paid   (uses .env.paid)
+// Usage: npm run webhook:paid
 
 import twilio from 'twilio';
 
@@ -34,8 +32,7 @@ if (!number) {
 await client.incomingPhoneNumbers(number.sid).update({
   voiceUrl: `${base}/voice/incoming`,
   voiceMethod: 'POST',
-  statusCallback: `${base}/voice/status`,
-  statusCallbackMethod: 'POST',
+  statusCallback: '',
 });
 
 console.log(`${TWILIO_PHONE_NUMBER} now sends calls to ${base}/voice/incoming`);
