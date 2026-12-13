@@ -1,0 +1,35 @@
+{
+  "parent": {
+    "name": "Ramesh Patel",
+    "address": "Ramesh-ji",
+    "city": "Vadodara",
+    "timeZone": "Asia/Kolkata",
+    "phone": ""
+  },
+  "contacts": [
+    {
+      "id": "priya",
+      "name": "Priya",
+      "relation": "daughter",
+      "city": "Ahmedabad",
+      "timeZone": "Asia/Kolkata",
+      "phone": ""
+    },
+    {
+      "id": "rahul",
+      "name": "Rahul",
+      "relation": "son",
+      "city": "San Jose, California",
+      "timeZone": "America/Los_Angeles",
+      "phone": ""
+    },
+    {
+      "id": "mehta",
+      "name": "Mehta-ji",
+      "relation": "neighbour",
+      "city": "Vadodara, next door",
+      "timeZone": "Asia/Kolkata",
+      "phone": ""
+    }
+  ]
+}
