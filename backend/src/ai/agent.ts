@@ -1,36 +1,55 @@
-import type { ParentProfile } from '../demo/profile.js';
+import type { Family } from '../family/family.js';
 import { systemPrompt } from './prompts.js';
 import type { AiProvider, ChatMessage, ToolCall, ToolResult } from './providers/types.js';
-import { REPORT_SITUATION_TOOL, SituationSchema, tools } from './tools.js';
-import type { Situation } from './tools.js';
+import { detectEmergency, spokenLanguage } from './safetyNet.js';
+import { REPORT_SITUATION_TOOL, SituationSchema, SWITCH_LANGUAGE_TOOL, SwitchLanguageSchema, tools } from './tools.js';
+import type { Situation, SpokenLanguage } from './tools.js';
 
 export interface AgentOptions {
   callSid: string;
-  profile: ParentProfile;
+  family: Family;
+  /** What the caller heard when the call opened. */
+  greeting: string;
   provider: AiProvider;
-  /** Called whenever the model reports (or updates) the situation. */
-  onSituation: (situation: Situation) => void;
+  /** Acts on the reported situation. Returns what the model should know about the outcome. */
+  onSituation: (situation: Situation) => string;
+  onSwitchLanguage: (language: SpokenLanguage) => void;
 }
 
 interface ActiveTurn {
   controller: AbortController;
-  /** Everything sent to the caller since the last completed model request. */
-  streamedText: string;
+  /** Said to the caller but not yet in the message history. */
+  unrecorded: string;
   /** Whether the caller has been given anything to hear this turn. */
   spoke: boolean;
+  say: (text: string) => void;
 }
 
 /** Model requests per caller turn: tool call(s), then a reply. Guards against loops. */
 const MAX_REQUESTS_PER_TURN = 3;
 
-const FALLBACK_REPLY = 'माफ़ कीजिए, एक पल रुकिए। मैं आपके साथ हूँ।';
+const FALLBACK_REPLY = {
+  hi: 'माफ़ कीजिए, एक पल रुकिए। मैं आपके साथ हूँ।',
+  en: "I'm sorry, give me a moment. I'm here with you.",
+};
+
+/** Said the instant an emergency is recognised, while the model writes the rest. */
+const EMERGENCY_REPLY = {
+  hi: 'घबराइए मत, मैं आपके साथ हूँ। ',
+  en: "Don't worry, I'm here with you. ",
+};
+
+const CALL_112 = {
+  hi: 'कृपया अभी 112 पर call कीजिए।',
+  en: 'Please call 112 right now.',
+};
 
 /**
  * One phone conversation with the parent, on any AI provider.
  *
  * Streams the reply token by token (so speech starts quickly), stops the
- * moment the caller interrupts, and turns report_situation tool calls into
- * structured events. The caller always hears something, even if the AI fails.
+ * moment the caller interrupts, and hands reported situations to the care
+ * engine. The caller always hears something, even if the AI fails.
  */
 export class CallAgent {
   private readonly system: string;
@@ -38,7 +57,7 @@ export class CallAgent {
   private turn: ActiveTurn | null = null;
 
   constructor(private readonly options: AgentOptions) {
-    this.system = systemPrompt(options.profile);
+    this.system = systemPrompt(options.family, options.greeting);
   }
 
   /**
@@ -48,53 +67,53 @@ export class CallAgent {
   async respond(callerText: string, onToken: (token: string) => void): Promise<boolean> {
     if (this.turn) this.interrupt();
 
-    const turn: ActiveTurn = { controller: new AbortController(), streamedText: '', spoke: false };
-    const { signal } = turn.controller;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const turn: ActiveTurn = {
+      controller,
+      unrecorded: '',
+      spoke: false,
+      say: (text) => {
+        if (signal.aborted) return;
+        turn.unrecorded += text;
+        if (text.trim()) turn.spoke = true;
+        onToken(text);
+      },
+    };
     this.turn = turn;
     this.messages.push({ role: 'user', text: callerText });
 
     try {
       for (let request = 1; request <= MAX_REQUESTS_PER_TURN; request++) {
-        turn.streamedText = '';
         const { message, refused } = await this.options.provider.complete({
           system: this.system,
           messages: this.messages,
           tools,
           allowTools: request < MAX_REQUESTS_PER_TURN,
           signal,
-          onText: (delta) => {
-            if (signal.aborted) return;
-            turn.streamedText += delta;
-            if (delta.trim()) turn.spoke = true;
-            onToken(delta);
-          },
+          onText: turn.say,
         });
         if (signal.aborted) return false;
-
-        if (refused) {
-          console.warn(`[${this.options.callSid}] ${this.options.provider.name} declined to reply`);
-          break;
-        }
+        if (refused) throw new Error('the model declined to reply');
 
         if (message.toolCalls.length === 0) {
           if (message.text.trim()) this.messages.push(message);
           break;
         }
 
-        this.messages.push(message, { role: 'tool', results: message.toolCalls.map((call) => this.runTool(call)) });
+        turn.unrecorded = '';
+        this.messages.push(message, {
+          role: 'tool',
+          results: message.toolCalls.map((call) => this.runTool(call, turn)),
+        });
       }
+      if (!turn.spoke) this.sayFixed(turn, FALLBACK_REPLY[spokenLanguage(callerText)]);
     } catch (err) {
       if (signal.aborted) return false;
       this.logError(err);
-      // Cut off mid-sentence: still tell the caller we are here.
-      turn.spoke = false;
+      this.recoverFromFailure(turn, callerText);
     } finally {
       if (this.turn === turn) this.turn = null;
-    }
-
-    if (!turn.spoke) {
-      onToken(FALLBACK_REPLY);
-      this.messages.push({ role: 'assistant', text: FALLBACK_REPLY, toolCalls: [] });
     }
     return true;
   }
@@ -108,8 +127,8 @@ export class CallAgent {
     if (turn) {
       turn.controller.abort();
       this.turn = null;
-      const heard = (heardByCaller ?? turn.streamedText).trim();
-      if (heard) this.messages.push({ role: 'assistant', text: `${heard} …`, toolCalls: [] });
+      const heard = (heardByCaller ?? turn.unrecorded).trim();
+      if (heard) this.addSpoken(`${heard} …`);
       return;
     }
 
@@ -118,45 +137,64 @@ export class CallAgent {
     const heard = heardByCaller?.trim();
     const last = this.messages.at(-1);
     if (heard && last?.role === 'assistant' && last.toolCalls.length === 0) {
-      this.messages[this.messages.length - 1] = { role: 'assistant', text: `${heard} …`, toolCalls: [] };
+      this.messages.pop();
+      this.addSpoken(`${heard} …`);
     }
   }
 
-  private runTool(call: ToolCall): ToolResult {
-    if (call.name !== REPORT_SITUATION_TOOL) {
-      return { callId: call.id, isError: true, content: `Unknown tool ${call.name}` };
+  /** Records something the caller heard that the model didn't write. */
+  addSpoken(text: string): void {
+    this.messages.push({ role: 'assistant', text: text.trim(), toolCalls: [] });
+  }
+
+  private sayFixed(turn: ActiveTurn, text: string): void {
+    turn.say(text);
+    this.addSpoken(text);
+  }
+
+  /** The AI is down: never leave him in silence, and still act on a cry for help. */
+  private recoverFromFailure(turn: ActiveTurn, callerText: string): void {
+    const emergency = detectEmergency(callerText, this.options.family.parent.address);
+    if (!emergency) {
+      this.sayFixed(turn, FALLBACK_REPLY[spokenLanguage(callerText)]);
+      return;
     }
+    this.options.onSituation(emergency);
+    const advice = emergency.category === 'emergency_medical' ? CALL_112[emergency.language] : '';
+    this.sayFixed(turn, EMERGENCY_REPLY[emergency.language] + advice);
+  }
+
+  private runTool(call: ToolCall, turn: ActiveTurn): ToolResult {
+    const fail = (content: string): ToolResult => ({ callId: call.id, isError: true, content });
+
+    if (call.name === SWITCH_LANGUAGE_TOOL) {
+      const parsed = SwitchLanguageSchema.safeParse(call.input);
+      if (!parsed.success) return fail('language must be "hi" or "en".');
+      this.options.onSwitchLanguage(parsed.data.language);
+      return { callId: call.id, isError: false, content: 'Switched. Reply in that language now.' };
+    }
+    if (call.name !== REPORT_SITUATION_TOOL) return fail(`Unknown tool ${call.name}`);
 
     const parsed = SituationSchema.safeParse(call.input);
     if (!parsed.success) {
-      return {
-        callId: call.id,
-        isError: true,
-        content: `INVALID_INPUT: ${parsed.error.message}. Call ${REPORT_SITUATION_TOOL} again with valid fields.`,
-      };
+      return fail(`INVALID_INPUT: ${parsed.error.message}. Call ${call.name} again with valid fields.`);
     }
 
-    this.options.onSituation(parsed.data);
-    return { callId: call.id, isError: false, content: toolResultText(parsed.data) };
+    const situation = parsed.data;
+    let content = this.options.onSituation(situation);
+
+    // The model needs another second or two to reply. Don't leave him in silence.
+    if (situation.category.startsWith('emergency') && !turn.spoke) {
+      const reply = EMERGENCY_REPLY[situation.language];
+      turn.say(reply);
+      content += ` You have already said: "${reply.trim()}" Continue from there without repeating it.`;
+    }
+    return { callId: call.id, isError: false, content };
   }
 
   private logError(err: unknown): void {
     const { name, model } = this.options.provider;
     const reason = err instanceof Error ? err.message : String(err);
-    console.error(`[${this.options.callSid}] ${name} (${model}) request failed: ${reason}`);
-  }
-}
-
-function toolResultText(situation: Situation): string {
-  switch (situation.category) {
-    case 'emergency_fall':
-    case 'emergency_medical':
-      return 'Recorded. The family emergency alert has started. Keep him calm, stay with him, and do not name who is coming until the system tells you.';
-    case 'wants_to_talk':
-      return `Recorded. The system will try to reach ${situation.person_requested ?? 'the family member'}. Tell him you are trying them now.`;
-    case 'unwell_non_urgent':
-      return 'Recorded. The family will see a note. Keep talking with him kindly.';
-    case 'casual_chat':
-      return 'Recorded.';
+    console.error(`[${this.options.callSid.slice(-6)}] ${name} (${model}) request failed: ${reason}`);
   }
 }
