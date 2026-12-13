@@ -41,8 +41,11 @@ function isProviderName(name: string): name is keyof typeof PROVIDERS {
   return Object.hasOwn(PROVIDERS, name);
 }
 
-/** Creates the configured AI. Pass a name to override AI_PROVIDER. */
-export function createProvider(name = process.env.AI_PROVIDER ?? 'groq'): AiProvider {
+/** Creates the configured AI. Pass a name or effort to override the environment. */
+export function createProvider(
+  name = process.env.AI_PROVIDER ?? 'groq',
+  effortLevel = process.env.HUDDLE_AI_EFFORT ?? 'low',
+): AiProvider {
   if (!isProviderName(name)) {
     throw new Error(`AI_PROVIDER must be one of: ${Object.keys(PROVIDERS).join(', ')} (got "${name}")`);
   }
@@ -52,7 +55,7 @@ export function createProvider(name = process.env.AI_PROVIDER ?? 'groq'): AiProv
   if (!apiKey) throw new Error(`AI provider "${name}" needs ${entry.keyVariable} in your .env file.`);
 
   // Voice needs fast replies, so reasoning stays low unless asked otherwise.
-  const effort = EFFORT_LEVELS.find((level) => level === (process.env.HUDDLE_AI_EFFORT ?? 'low'));
+  const effort = EFFORT_LEVELS.find((level) => level === effortLevel);
   if (!effort) throw new Error(`HUDDLE_AI_EFFORT must be one of: ${EFFORT_LEVELS.join(', ')}`);
 
   // An empty value in .env means "use the default".

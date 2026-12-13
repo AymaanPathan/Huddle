@@ -20,7 +20,7 @@ export function createClaudeProvider({ apiKey, model, effort }: ProviderOptions)
       const stream = client.beta.messages.stream(
         {
           model,
-          max_tokens: 4096,
+          max_tokens: request.maxTokens ?? 4096,
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
           system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
@@ -28,7 +28,7 @@ export function createClaudeProvider({ apiKey, model, effort }: ProviderOptions)
             name: tool.name,
             description: tool.description,
             input_schema: tool.schema,
-            strict: true,
+            strict: tool.strict ?? false,
           })),
           tool_choice: { type: request.allowTools ? 'auto' : 'none' },
           messages: request.messages.map(toClaudeMessage),

@@ -11,7 +11,8 @@ export function createGroqProvider({ apiKey, model, effort }: ProviderOptions): 
     baseURL: 'https://api.groq.com/openai/v1',
     apiKey,
     model,
+    maxTokensField: 'max_completion_tokens',
     // Keep the model's private reasoning out of the reply, or it would be spoken aloud.
-    extraBody: { max_completion_tokens: 1024, reasoning_effort: effort, include_reasoning: false },
+    extraBody: { reasoning_effort: effort, include_reasoning: false },
   });
 }

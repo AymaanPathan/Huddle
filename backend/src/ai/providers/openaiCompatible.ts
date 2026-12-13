@@ -8,13 +8,15 @@ export interface OpenAiCompatibleOptions {
   baseURL: string;
   apiKey: string;
   model: string;
-  /** Extra request fields only this provider understands (reply limit, reasoning settings). */
+  /** What this provider calls the reply limit. */
+  maxTokensField: 'max_tokens' | 'max_completion_tokens';
+  /** Extra request fields only this provider understands (e.g. reasoning settings). */
   extraBody: Record<string, unknown>;
 }
 
 /** Shared code for every provider that speaks the OpenAI chat format (Groq, NVIDIA, ...). */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions): AiProvider {
-  const { name, baseURL, apiKey, model, extraBody } = options;
+  const { name, baseURL, apiKey, model, maxTokensField, extraBody } = options;
   const client = new OpenAI({ apiKey, baseURL, timeout: 20_000, maxRetries: 1 });
 
   return {
@@ -31,6 +33,7 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
             function: { name: tool.name, description: tool.description, parameters: tool.schema },
           })),
           tool_choice: request.allowTools ? 'auto' : 'none',
+          [maxTokensField]: request.maxTokens ?? 1024,
           ...extraBody,
         },
         { signal: request.signal },

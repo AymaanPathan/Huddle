@@ -11,7 +11,8 @@ export function createNvidiaProvider({ apiKey, model, effort }: ProviderOptions)
     baseURL: 'https://integrate.api.nvidia.com/v1',
     apiKey,
     model,
+    maxTokensField: 'max_tokens',
     // Nemotron thinks before answering by default, which is too slow for a call.
-    extraBody: { max_tokens: 1024, chat_template_kwargs: { enable_thinking: effort !== 'low' } },
+    extraBody: { chat_template_kwargs: { enable_thinking: effort !== 'low' } },
   });
 }

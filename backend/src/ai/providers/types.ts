@@ -8,6 +8,8 @@ export interface ToolDefinition {
   description: string;
   /** JSON Schema for the tool's input. */
   schema: { type: 'object'; [key: string]: unknown };
+  /** Ask the provider to enforce the schema, where it can. */
+  strict?: boolean;
 }
 
 export interface ToolCall {
@@ -42,6 +44,8 @@ export interface CompletionRequest {
   tools: readonly ToolDefinition[];
   /** False forces a spoken reply instead of another tool call. */
   allowTools: boolean;
+  /** Reply limit in tokens. The default suits short spoken replies. */
+  maxTokens?: number;
   signal: AbortSignal;
   onText: (delta: string) => void;
 }
