@@ -40,4 +40,5 @@ export type RelayInbound =
 // ConversationRelay WebSocket messages, app -> Twilio.
 export type RelayOutbound =
   | { type: 'text'; token: string; last: boolean; lang?: string; interruptible?: boolean; preemptible?: boolean }
+  | { type: 'language'; ttsLanguage: string; transcriptionLanguage: string }
   | { type: 'end'; handoffData?: string };

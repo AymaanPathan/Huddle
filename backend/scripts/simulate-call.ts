@@ -1,8 +1,9 @@
 // Pretends to be Twilio ConversationRelay: connects to your local /relay
 // WebSocket and sends what you type as if the caller said it. Tests the whole
 // server path (WebSocket, streaming, interruptions) without a phone call.
+// It joins as an unregistered caller, so the family is never called.
 //
-// Usage: 1. npm run dev:paid   (or dev) with VALIDATE_TWILIO_SIGNATURE=false
+// Usage: 1. npm run dev:paid with VALIDATE_TWILIO_SIGNATURE=false
 //        2. npm run simulate
 // Commands: /interrupt  cut the AI off mid-reply
 //           /quit       hang up
@@ -24,6 +25,7 @@ ws.on('open', () => {
       from: '+919999999999',
       to: '+15550000000',
       direction: 'inbound',
+      customParameters: { isParent: 'false', greeting: '', language: 'hi-IN' },
     }),
   );
   console.log('Connected as a simulated call. Type what Dad says.\n');

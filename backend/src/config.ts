@@ -1,10 +1,9 @@
-// All settings come from environment variables, so switching between the
-// trial and paid Twilio accounts is just a different .env file.
+// All settings come from environment variables (backend/.env.paid in development).
 
 function required(name: string): string {
   const value = process.env[name];
   if (!value) {
-    throw new Error(`Missing environment variable ${name}. Copy .env.example to .env and fill it in.`);
+    throw new Error(`Missing environment variable ${name}. See .env.example.`);
   }
   return value;
 }
@@ -17,13 +16,11 @@ function oneOf<T extends string>(name: string, allowed: readonly T[], fallback: 
   return value as T;
 }
 
-export const VOICE_MODES = ['greeting', 'ai'] as const;
-export type VoiceMode = (typeof VOICE_MODES)[number];
-
-// multi  = auto-detects Hindi/English per sentence (Deepgram + ElevenLabs), best for Hinglish
-// hi-IN  = Hindi first, with English as a second language
-// en-US  = English only
-export const CALL_LANGUAGES = ['multi', 'hi-IN', 'en-US'] as const;
+// The language a call starts in. The AI can switch between Hindi and English.
+// hi-IN = Hindi, including English words mixed in
+// en-US = English
+// multi = guesses per sentence; on a real call it took Hindi for Spanish
+export const CALL_LANGUAGES = ['hi-IN', 'en-US', 'multi'] as const;
 export type CallLanguage = (typeof CALL_LANGUAGES)[number];
 
 export interface Config {
@@ -31,8 +28,8 @@ export interface Config {
   accountLabel: string;
   publicUrl: string;
   validateTwilioSignature: boolean;
-  /** greeting = Day 1 TwiML greeting (works on trial); ai = ConversationRelay (paid only). */
-  voiceMode: VoiceMode;
+  /** Safety limit so a bug can't drain the Twilio credit. */
+  maxCallsPerHour: number;
   twilio: {
     accountSid: string;
     authToken: string;
@@ -49,16 +46,16 @@ export interface Config {
 export const config: Config = {
   port: Number(process.env.PORT ?? 3000),
   accountLabel: process.env.ACCOUNT_LABEL ?? 'default',
-  publicUrl: (process.env.PUBLIC_URL ?? '').replace(/\/$/, ''),
+  publicUrl: required('PUBLIC_URL').replace(/\/$/, ''),
   validateTwilioSignature: process.env.VALIDATE_TWILIO_SIGNATURE !== 'false',
-  voiceMode: oneOf('VOICE_MODE', VOICE_MODES, 'greeting'),
+  maxCallsPerHour: Number(process.env.MAX_CALLS_PER_HOUR ?? 30),
   twilio: {
     accountSid: required('TWILIO_ACCOUNT_SID'),
     authToken: required('TWILIO_AUTH_TOKEN'),
     phoneNumber: required('TWILIO_PHONE_NUMBER'),
   },
   voice: {
-    language: oneOf('CALL_LANGUAGE', CALL_LANGUAGES, 'multi'),
+    language: oneOf('CALL_LANGUAGE', CALL_LANGUAGES, 'hi-IN'),
     ttsVoice: process.env.TTS_VOICE ?? 'IvLWq57RKibBrqZGpQrC',
     speechModel: process.env.SPEECH_MODEL ?? 'nova-3-general',
   },

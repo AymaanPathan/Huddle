@@ -1,44 +1,44 @@
 import { createServer } from 'node:http';
 import express from 'express';
 import { createProvider } from './ai/providers/index.js';
+import { CareEngine } from './care/engine.js';
+import { PlanStore } from './care/planStore.js';
 import { config } from './config.js';
-import { events } from './events.js';
+import { openDatabase } from './db.js';
+import { familyWarnings, loadFamily } from './family/family.js';
+import { verifyTwilioSignature } from './middleware/twilioSignature.js';
+import { TwilioPhone } from './phone/twilioPhone.js';
 import { attachRelayServer } from './relay/server.js';
-import { voiceRouter } from './routes/voice.js';
+import { createFamilyRouter } from './routes/family.js';
+import { createVoiceRouter } from './routes/voice.js';
+import { Timeline } from './timeline.js';
+
+// Everything is created at startup, so a missing key or a mistake in
+// family.json fails here and not in the middle of an emergency.
+const provider = createProvider();
+const family = loadFamily();
+const db = openDatabase();
+const timeline = new Timeline(db);
+const plans = new PlanStore(db, family);
+const phone = new TwilioPhone(family);
+const engine = new CareEngine(family, () => plans.current(), phone, timeline);
 
 const app = express();
 app.use(express.urlencoded({ extended: false })); // Twilio webhooks are form-encoded
-app.use(express.json());
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, account: config.accountLabel, voiceMode: config.voiceMode });
+  res.json({ ok: true });
 });
-
-app.use('/voice', voiceRouter);
-
-// Day 4: log what the AI understood. Day 5+ the care-plan engine acts on it.
-events.on('situation', ({ callSid, situation }) => {
-  const isEmergency = situation.category.startsWith('emergency');
-  const icon = isEmergency ? '🚨 EMERGENCY' : 'ℹ️ situation';
-  console.log(`[${callSid}] ${icon}: ${situation.category} (${situation.urgency})`);
-  console.log(`[${callSid}]   summary: ${situation.summary}`);
-  console.log(`[${callSid}]   state:   ${situation.parent_state}`);
-  if (situation.person_requested) console.log(`[${callSid}]   wants:   ${situation.person_requested}`);
-});
+app.use('/voice', verifyTwilioSignature, createVoiceRouter({ family, engine, phone, timeline }));
+app.use('/family', verifyTwilioSignature, createFamilyRouter(family, engine));
 
 const server = createServer(app);
-// Created at startup so a missing AI key fails here, not during a call.
-const provider = config.voiceMode === 'ai' ? createProvider() : null;
-if (provider) attachRelayServer(server, provider);
+attachRelayServer(server, { provider, family, engine });
 
 server.listen(config.port, () => {
-  console.log(`Huddle backend on http://localhost:${config.port} (account: ${config.accountLabel}, voice: ${config.voiceMode})`);
-  if (!config.publicUrl) {
-    console.log('PUBLIC_URL not set. Start ngrok and put its https URL in your .env file.');
-    return;
-  }
-  console.log(`Twilio voice webhook: ${config.publicUrl}/voice/incoming`);
-  if (provider) {
-    console.log(`AI: ${provider.name} (${provider.model}), language: ${config.voice.language}`);
-  }
+  console.log(`Huddle backend on http://localhost:${config.port} (Twilio account: ${config.accountLabel})`);
+  console.log(`Public URL: ${config.publicUrl}`);
+  console.log(`AI: ${provider.name} (${provider.model}), language: ${config.voice.language}`);
+  console.log(`Care plan: ${plans.saved() ? 'saved by the family' : 'default, run `npm run plan` to write one'}`);
+  for (const warning of familyWarnings(family)) console.warn(`⚠️  ${warning}`);
 });

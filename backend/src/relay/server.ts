@@ -2,17 +2,17 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import twilio from 'twilio';
 import { WebSocketServer } from 'ws';
-import type { AiProvider } from '../ai/providers/types.js';
 import { config, relayUrl } from '../config.js';
 import { handleRelaySession } from './session.js';
+import type { RelayDependencies } from './session.js';
 
 const RELAY_PATH = '/relay';
 
 /** Accepts ConversationRelay WebSocket connections on /relay. */
-export function attachRelayServer(server: Server, provider: AiProvider): void {
+export function attachRelayServer(server: Server, dependencies: RelayDependencies): void {
   const wss = new WebSocketServer({ noServer: true });
   wss.on('connection', (ws) => {
-    handleRelaySession(ws, provider);
+    handleRelaySession(ws, dependencies);
   });
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -37,7 +37,7 @@ export function attachRelayServer(server: Server, provider: AiProvider): void {
 
 // Twilio signs the WebSocket handshake with X-Twilio-Signature over the URL it dialled.
 function isFromTwilio(req: IncomingMessage): boolean {
-  if (!config.validateTwilioSignature || !config.publicUrl) return true;
+  if (!config.validateTwilioSignature) return true;
 
   const header = req.headers['x-twilio-signature'];
   const signature = Array.isArray(header) ? (header[0] ?? '') : (header ?? '');

@@ -11,12 +11,6 @@ export function verifyTwilioSignature(req: Request, res: Response, next: NextFun
     return;
   }
 
-  if (!config.publicUrl) {
-    console.warn('PUBLIC_URL is not set: skipping Twilio signature check.');
-    next();
-    return;
-  }
-
   const signature = req.header('X-Twilio-Signature') ?? '';
   const url = config.publicUrl + req.originalUrl;
   const params = (req.body ?? {}) as Record<string, string>;
