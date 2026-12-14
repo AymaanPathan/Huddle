@@ -58,7 +58,7 @@ app.use(
 );
 app.use('/family', verifyTwilioSignature, createFamilyRouter(family, t.engine));
 const server = createServer(app);
-attachRelayServer(server, { provider, family, engine: t.engine });
+attachRelayServer(server, { provider, family, engine: t.engine, timeline: t.log });
 let port = 0;
 
 before(async () => {

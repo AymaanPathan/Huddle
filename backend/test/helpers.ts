@@ -90,16 +90,19 @@ export function setup(options: { plan?: CarePlan; at?: Date; onLine?: boolean; f
   const db = openDatabase(':memory:');
   const phone = new FakePhone();
   const line = new FakeLine();
+  const log = new Timeline(db);
   const engine = new CareEngine(
     members,
     () => options.plan ?? defaultPlan(members),
     phone,
-    new Timeline(db),
+    log,
     () => options.at ?? ALL_AWAKE,
   );
   if (options.onLine !== false) engine.parentConnected('CAdad', line);
 
   return {
+    db,
+    log,
     engine,
     phone,
     line,
