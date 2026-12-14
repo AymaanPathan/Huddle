@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CallAgent } from '../src/ai/agent.js';
 import type { AiProvider, Completion, CompletionRequest, ToolCall } from '../src/ai/providers/types.js';
+import { toParent } from '../src/care/phrases.js';
+import type { Outcome } from '../src/care/engine.js';
 import { detectEmergency } from '../src/ai/safetyNet.js';
 import { SituationSchema } from '../src/ai/tools.js';
 import type { Situation } from '../src/ai/tools.js';
@@ -19,7 +21,7 @@ const toolCall = (name: string, input: unknown): Step => () => {
 };
 const fail: Step = () => Promise.reject(new Error('rate limited'));
 
-function start(steps: Step[]) {
+function start(steps: Step[], outcome: Outcome = { note: 'Now ringing Priya.' }) {
   const reported: Situation[] = [];
   const languages: string[] = [];
   const requests: CompletionRequest[] = [];
@@ -34,11 +36,12 @@ function start(steps: Step[]) {
   const agent = new CallAgent({
     callSid: 'CAtest',
     family,
+    isParent: true,
     greeting: 'Hello',
     provider,
     onSituation: (s) => {
       reported.push(s);
-      return 'Now ringing Priya.';
+      return outcome;
     },
     onSwitchLanguage: (l) => languages.push(l),
   });
@@ -54,7 +57,16 @@ test('in an emergency he hears something before the model writes its reply', asy
   const t = start([toolCall('report_situation', situation()), reply('Priya को phone कर रही हूँ।')]);
   assert.equal(await t.ask('गिर गया'), 'घबराइए मत, मैं आपके साथ हूँ। Priya को phone कर रही हूँ।');
   assert.equal(t.reported.length, 1);
-  assert.match(JSON.stringify(t.requests[1]?.messages), /Now ringing Priya.*already said/);
+  assert.match(JSON.stringify(t.requests[1]?.messages), /Now ringing Priya/);
+});
+
+test('the model repeating the first words is not spoken twice', async () => {
+  const again: Step = (request) => {
+    for (const token of ['घबराइए मत, ', 'मैं आपके साथ हूँ।', ' Priya को phone लग रहा है।']) request.onText(token);
+    return Promise.resolve({ refused: false, message: { role: 'assistant', text: 'x', toolCalls: [] } });
+  };
+  const t = start([toolCall('report_situation', situation()), again]);
+  assert.equal(await t.ask('गिर गया'), 'घबराइए मत, मैं आपके साथ हूँ। Priya को phone लग रहा है।');
 });
 
 test('if the AI is down, a cry for help still raises the alarm', async () => {
@@ -64,6 +76,16 @@ test('if the AI is down, a cry for help still raises the alarm', async () => {
   assert.match(await t.ask('I have chest pain'), /112/);
   assert.match(await t.ask('Good morning'), /I'm here with you/);
   assert.equal(t.reported.length, 2);
+});
+
+test('what Huddle does is said word for word, without asking the model again', async () => {
+  const say = toParent.emergency(true, ['Mehta-ji', 'Priya']);
+  const t = start([toolCall('report_situation', situation({ category: 'emergency_medical' })), reply('my son is coming')], { note: 'Ringing.', say });
+  const heard = await t.ask('सीने में दर्द है');
+  assert.match(heard, /Mehta-ji और Priya को फ़ोन कर रही हूँ।.*112/);
+  assert.equal(t.requests.length, 1);
+  await t.ask('हाँ');
+  assert.equal(t.requests[1]?.messages.at(-2)?.role, 'assistant', 'the model knows what he heard');
 });
 
 test('a bad tool call is sent back to the model, and languages can be switched', async () => {

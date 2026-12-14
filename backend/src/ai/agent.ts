@@ -1,5 +1,7 @@
+import type { Outcome } from '../care/engine.js';
 import type { Family } from '../family/family.js';
 import { systemPrompt } from './prompts.js';
+import { fixHindi, speechFixer } from './speech.js';
 import type { AiProvider, ChatMessage, ToolCall, ToolResult } from './providers/types.js';
 import { detectEmergency, spokenLanguage } from './safetyNet.js';
 import { REPORT_SITUATION_TOOL, SituationSchema, SWITCH_LANGUAGE_TOOL, SwitchLanguageSchema, tools } from './tools.js';
@@ -8,11 +10,13 @@ import type { Situation, SpokenLanguage } from './tools.js';
 export interface AgentOptions {
   callSid: string;
   family: Family;
+  /** False for a caller we don't know. They never hear private details. */
+  isParent: boolean;
   /** What the caller heard when the call opened. */
   greeting: string;
   provider: AiProvider;
-  /** Acts on the reported situation. Returns what the model should know about the outcome. */
-  onSituation: (situation: Situation) => string;
+  /** Acts on the reported situation. */
+  onSituation: (situation: Situation) => Outcome;
   onSwitchLanguage: (language: SpokenLanguage) => void;
 }
 
@@ -23,6 +27,8 @@ interface ActiveTurn {
   /** Whether the caller has been given anything to hear this turn. */
   spoke: boolean;
   say: (text: string) => void;
+  /** A fixed line he has just heard. Models often open with the same words again. */
+  justSaid: string;
 }
 
 /** Model requests per caller turn: tool call(s), then a reply. Guards against loops. */
@@ -53,11 +59,13 @@ const CALL_112 = {
  */
 export class CallAgent {
   private readonly system: string;
+  private readonly names: string[];
   private readonly messages: ChatMessage[] = [];
   private turn: ActiveTurn | null = null;
 
   constructor(private readonly options: AgentOptions) {
-    this.system = systemPrompt(options.family, options.greeting);
+    this.names = [options.family.parent.address, ...options.family.contacts.map((c) => c.name)];
+    this.system = systemPrompt(options.family, options.greeting, options.isParent);
   }
 
   /**
@@ -73,6 +81,7 @@ export class CallAgent {
       controller,
       unrecorded: '',
       spoke: false,
+      justSaid: '',
       say: (text) => {
         if (signal.aborted) return;
         turn.unrecorded += text;
@@ -85,27 +94,36 @@ export class CallAgent {
 
     try {
       for (let request = 1; request <= MAX_REQUESTS_PER_TURN; request++) {
+        const speech = speechFixer(withoutRepeating(turn), this.names);
         const { message, refused } = await this.options.provider.complete({
           system: this.system,
           messages: this.messages,
           tools,
           allowTools: request < MAX_REQUESTS_PER_TURN,
           signal,
-          onText: turn.say,
+          onText: speech.push,
         });
         if (signal.aborted) return false;
         if (refused) throw new Error('the model declined to reply');
+        speech.flush();
 
         if (message.toolCalls.length === 0) {
-          if (message.text.trim()) this.messages.push(message);
+          if (message.text.trim()) this.messages.push({ ...message, text: fixHindi(message.text, this.names) });
           break;
         }
 
         turn.unrecorded = '';
-        this.messages.push(message, {
-          role: 'tool',
-          results: message.toolCalls.map((call) => this.runTool(call, turn)),
-        });
+        const outcomes = message.toolCalls.map((call) => this.runTool(call));
+        this.messages.push(message, { role: 'tool', results: outcomes.map((o) => o.result) });
+
+        const lines = outcomes.map((o) => o.say).filter((line) => line !== undefined);
+        if (lines.length > 0) turn.say(lines.join(' '));
+        if (lines.length === outcomes.length) {
+          this.addSpoken(lines.join(' '));
+          turn.unrecorded = '';
+          break;
+        }
+        this.fillSilence(turn, message.toolCalls);
       }
       if (!turn.spoke) this.sayFixed(turn, FALLBACK_REPLY[spokenLanguage(callerText)]);
     } catch (err) {
@@ -159,37 +177,45 @@ export class CallAgent {
       this.sayFixed(turn, FALLBACK_REPLY[spokenLanguage(callerText)]);
       return;
     }
-    this.options.onSituation(emergency);
+    const { say } = this.options.onSituation(emergency);
     const advice = emergency.category === 'emergency_medical' ? CALL_112[emergency.language] : '';
-    this.sayFixed(turn, EMERGENCY_REPLY[emergency.language] + advice);
+    this.sayFixed(turn, say ? say[emergency.language] : EMERGENCY_REPLY[emergency.language] + advice);
   }
 
-  private runTool(call: ToolCall, turn: ActiveTurn): ToolResult {
-    const fail = (content: string): ToolResult => ({ callId: call.id, isError: true, content });
+  private runTool(call: ToolCall): { result: ToolResult; say?: string } {
+    const answer = (content: string, isError = false): ToolResult => ({ callId: call.id, isError, content });
 
     if (call.name === SWITCH_LANGUAGE_TOOL) {
       const parsed = SwitchLanguageSchema.safeParse(call.input);
-      if (!parsed.success) return fail('language must be "hi" or "en".');
+      if (!parsed.success) return { result: answer('language must be "hi" or "en".', true) };
       this.options.onSwitchLanguage(parsed.data.language);
-      return { callId: call.id, isError: false, content: 'Switched. Reply in that language now.' };
+      return { result: answer('Switched. Reply in that language now.') };
     }
-    if (call.name !== REPORT_SITUATION_TOOL) return fail(`Unknown tool ${call.name}`);
+    if (call.name !== REPORT_SITUATION_TOOL) return { result: answer(`Unknown tool ${call.name}`, true) };
 
     const parsed = SituationSchema.safeParse(call.input);
     if (!parsed.success) {
-      return fail(`INVALID_INPUT: ${parsed.error.message}. Call ${call.name} again with valid fields.`);
+      return { result: answer(`INVALID_INPUT: ${parsed.error.message}. Call ${call.name} again with valid fields.`, true) };
     }
 
-    const situation = parsed.data;
-    let content = this.options.onSituation(situation);
+    const situation = { ...parsed.data, summary_hindi: fixHindi(parsed.data.summary_hindi, this.names) };
+    const { note, say } = this.options.onSituation(situation);
+    if (!say) return { result: answer(note) };
+    const line = say[situation.language];
+    return { result: answer(`${note} You have already told him: "${line}"`), say: line };
+  }
 
-    // The model needs another second or two to reply. Don't leave him in silence.
-    if (situation.category.startsWith('emergency') && !turn.spoke) {
-      const reply = EMERGENCY_REPLY[situation.language];
+  /** In an emergency the model needs another second or two to reply. Don't leave him in silence. */
+  private fillSilence(turn: ActiveTurn, calls: ToolCall[]): void {
+    if (turn.spoke) return;
+    for (const { input } of calls) {
+      const reported = SituationSchema.safeParse(input);
+      if (!reported.success || !reported.data.category.startsWith('emergency')) continue;
+      const reply = EMERGENCY_REPLY[reported.data.language];
       turn.say(reply);
-      content += ` You have already said: "${reply.trim()}" Continue from there without repeating it.`;
+      turn.justSaid = reply.trim();
+      return;
     }
-    return { callId: call.id, isError: false, content };
   }
 
   private logError(err: unknown): void {
@@ -197,4 +223,22 @@ export class CallAgent {
     const reason = err instanceof Error ? err.message : String(err);
     console.error(`[${this.options.callSid.slice(-6)}] ${name} (${model}) request failed: ${reason}`);
   }
+}
+
+/** Passes speech on, but drops an opening that repeats what he has just heard. */
+function withoutRepeating(turn: ActiveTurn): (token: string) => void {
+  const { justSaid } = turn;
+  let held = '';
+  let isChecking = justSaid !== '';
+  return (token) => {
+    if (!isChecking) {
+      turn.say(token);
+      return;
+    }
+    held += token;
+    const opening = held.trimStart();
+    if (opening.length < justSaid.length && justSaid.startsWith(opening)) return;
+    isChecking = false;
+    turn.say(opening.startsWith(justSaid) ? opening.slice(justSaid.length).trimStart() : held);
+  };
 }

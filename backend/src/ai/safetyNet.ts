@@ -14,8 +14,11 @@ export function detectEmergency(callerText: string, parentName: string): Situati
   if (!medical && !FALL.test(callerText)) return null;
   return {
     category: medical ? 'emergency_medical' : 'emergency_fall',
-    urgency: 'critical',
+    urgency: 'urgent',
     summary: medical ? `${parentName} says he feels very unwell.` : `${parentName} has fallen or needs help.`,
+    summary_hindi: medical ? `${parentName} की तबीयत बहुत खराब है।` : `${parentName} गिर गए हैं या उन्हें मदद चाहिए।`,
+    item: null,
+    due: null,
     parent_state: 'unknown',
     person_requested: null,
     language: spokenLanguage(callerText),
