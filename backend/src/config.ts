@@ -30,6 +30,11 @@ export interface Config {
   validateTwilioSignature: boolean;
   /** Safety limit so a bug can't drain the Twilio credit. */
   maxCallsPerHour: number;
+  maxTextsPerHour: number;
+  /** No call lasts longer than this. */
+  maxCallMinutes: number;
+  /** Off saves credit while testing calls. The timeline still shows what would have been sent. */
+  sendSms: boolean;
   twilio: {
     accountSid: string;
     authToken: string;
@@ -49,6 +54,9 @@ export const config: Config = {
   publicUrl: required('PUBLIC_URL').replace(/\/$/, ''),
   validateTwilioSignature: process.env.VALIDATE_TWILIO_SIGNATURE !== 'false',
   maxCallsPerHour: Number(process.env.MAX_CALLS_PER_HOUR ?? 30),
+  maxTextsPerHour: Number(process.env.MAX_TEXTS_PER_HOUR ?? 30),
+  maxCallMinutes: Number(process.env.MAX_CALL_MINUTES ?? 30),
+  sendSms: process.env.SEND_SMS !== 'false',
   twilio: {
     accountSid: required('TWILIO_ACCOUNT_SID'),
     authToken: required('TWILIO_AUTH_TOKEN'),

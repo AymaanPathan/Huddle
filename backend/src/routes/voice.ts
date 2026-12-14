@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { BACK_WITH_AI_GREETING, welcomeGreeting } from '../ai/prompts.js';
 import type { CareEngine } from '../care/engine.js';
 import { config, relayUrl } from '../config.js';
+import type { CallLanguage } from '../config.js';
 import type { Family } from '../family/family.js';
 import type { TwilioPhone } from '../phone/twilioPhone.js';
 import type { Timeline } from '../timeline.js';
@@ -34,15 +35,16 @@ interface Dependencies {
 /** Calls with the parent. */
 export function createVoiceRouter({ family, engine, phone, timeline }: Dependencies): Router {
   const router = Router();
-  const parentName = family.parent.address;
+  // Read each time: the family can change these details on the web page.
+  const parentName = (): string => family.parent.address;
   let callingBackUntil = 0;
 
   const callBack = (attempt: number): void => {
     callingBackUntil = Date.now() + CALL_BACK_EXPIRES_MS;
     setTimeout(() => {
-      timeline.record('call', `Calling ${parentName} back (try ${String(attempt)} of ${String(CALL_BACK_TRIES)})`);
+      timeline.record('call', `Calling ${parentName()} back (try ${String(attempt)} of ${String(CALL_BACK_TRIES)})`);
       phone.callParent(attempt).catch((err: unknown) => {
-        timeline.record('problem', `Couldn't call ${parentName}: ${err instanceof Error ? err.message : String(err)}`);
+        timeline.record('problem', `Couldn't call ${parentName()}: ${err instanceof Error ? err.message : String(err)}`);
         callBackFailed(attempt);
       });
     }, CALL_BACK_AFTER_MS);
@@ -54,7 +56,7 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
       return;
     }
     callingBackUntil = 0;
-    engine.parentUnreachable(`${parentName} gave Huddle a missed call, but didn't answer when it called back twice.`);
+    engine.parentUnreachable(`${parentName()} gave Huddle a missed call, but didn't answer when it called back twice.`);
   };
 
   // Someone called the Huddle number.
@@ -70,14 +72,14 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
     response.reject({ reason: 'busy' });
     sendTwiml(res, response);
     if (Date.now() < callingBackUntil || engine.parentIsOnCall()) return;
-    timeline.record('call', `Missed call from ${parentName}`);
+    timeline.record('call', `Missed call from ${parentName()}`);
     callBack(1);
   });
 
   // Someone answered a call from Huddle that should go to the AI.
   router.post('/talk', (req: VoiceRequest, res: Response) => {
     const isParent = family.parent.phone !== '' && req.body.To === family.parent.phone;
-    if (isParent) timeline.record('call', `${parentName} answered and is talking to the AI`);
+    if (isParent) timeline.record('call', `${parentName()} answered and is talking to the AI`);
     sendTwiml(res, talkToAi(isParent));
   });
 
@@ -111,7 +113,7 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
   // The parent wasn't on the line, so Huddle called him, and he answered.
   router.post('/join', (req: VoiceRequest, res: Response) => {
     const incidentId = queryText(req, 'incident');
-    timeline.record('connected', `${parentName} answered the call`, incidentId);
+    timeline.record('connected', `${parentName()} answered the call`, incidentId);
     sendTwiml(res, joinFamily(incidentId, 'hi'));
   });
 
@@ -145,8 +147,16 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
     return response;
   }
 
-  function talkToAi(isParent: boolean, greeting = welcomeGreeting(family, config.voice.language)): VoiceResponse {
-    const { language, ttsVoice, speechModel } = config.voice;
+  /** The parent's own language, unless both are being recognised at once. */
+  function startLanguage(isParent: boolean): CallLanguage {
+    if (!isParent || config.voice.language === 'multi') return config.voice.language;
+    return family.parent.language === 'hi' ? 'hi-IN' : 'en-US';
+  }
+
+  function talkToAi(isParent: boolean, fixedGreeting?: string): VoiceResponse {
+    const { ttsVoice, speechModel } = config.voice;
+    const language = startLanguage(isParent);
+    const greeting = fixedGreeting ?? welcomeGreeting(family, language);
     const speech = { ttsProvider: 'ElevenLabs', voice: ttsVoice, transcriptionProvider: 'Deepgram', speechModel };
 
     const response = new VoiceResponse();
@@ -157,7 +167,7 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
       interruptible: 'any',
       language,
       ...speech,
-      hints: [parentName, ...family.contacts.map((c) => c.name), 'Huddle'].join(','),
+      hints: [parentName(), ...family.contacts.map((c) => c.name), 'Huddle'].join(','),
     });
     // Both languages are set up so the AI can switch mid-call.
     if (language !== 'multi') relay.language({ code: language === 'hi-IN' ? 'en-US' : 'hi-IN', ...speech });

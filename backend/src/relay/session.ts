@@ -26,8 +26,9 @@ const QUIET_MS = 12_000;
 /** Rough time to speak one character, to guess when a reply has finished playing. */
 const MS_PER_CHARACTER = 70;
 
-const NOT_REGISTERED =
-  "This phone number isn't registered with a family, so nobody can be called. If this is a real emergency, tell them clearly to call 112 themselves.";
+const NOT_REGISTERED = {
+  note: "This phone number isn't registered with a family, so nobody can be called. If this is a real emergency, tell them clearly to call 112 themselves.",
+};
 
 /**
  * Handles one ConversationRelay WebSocket: Twilio sends us what the caller
@@ -100,6 +101,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine, ti
     agent = new CallAgent({
       callSid,
       family,
+      isParent: isRegistered,
       greeting,
       provider,
       onSituation: (situation) => {
