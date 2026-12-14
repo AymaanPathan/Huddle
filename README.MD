@@ -13,7 +13,7 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 | Folder | What's in it |
 |---|---|
 | `backend/` | Node.js + Express server that handles Twilio voice webhooks |
-| `frontend/` | Family dashboard (coming later) |
+| `frontend/` | Family page: how the parent is doing, live, and the care workflows (React, TypeScript) |
 | `docs/` | Product overview |
 
 ## Run the backend locally
@@ -40,10 +40,11 @@ mkdir data && cp family.example.json data/family.json   # then fill in the famil
    ```bash
    npm run webhook:paid
    ```
-5. Write the family's care plan in plain English, check the steps and save it:
+5. Build the family page once, then restart the server. It prints a private link for the family:
    ```bash
-   npm run plan
+   cd ../frontend && npm install && npm run build
    ```
+   Open the link, write what should happen in plain English, check the drawing and save it. (`npm run plan` does the same in the terminal.)
 6. Call your Twilio number from the parent's phone. The call is rejected (so it's free) and Huddle calls back within a few seconds.
 
 ### Useful scripts
@@ -52,6 +53,7 @@ mkdir data && cp family.example.json data/family.json   # then fill in the famil
 |---|---|
 | `npm run dev:paid` | Start the server with auto-reload (TypeScript via tsx) |
 | `npm run plan` | Write or change the care plan in plain English |
+| `npm run demo` | Open the family page with a pretend family and play an emergency (no calls, no cost) |
 | `npm run chat` | Talk to the phone AI by typing (no phone call, no Twilio cost) |
 | `npm run simulate` | Pretend to be Twilio and drive a full call through the local server |
 | `npm run call:paid -- +91…` | Have Twilio call your phone |
@@ -76,6 +78,7 @@ The AI only understands the situation. Who gets called, and when, is decided by 
 - A switchable AI for the conversation: Groq, NVIDIA or Claude (set `AI_PROVIDER`), streamed token by token so speech starts quickly
 - Twilio **Conference**, `<Gather>` and **SMS** for reaching and connecting the family
 - Node.js, Express, SQLite, TypeScript, ESLint
+- React, React Flow and Motion for the family page, with live updates over server-sent events
 
 ## License
 
