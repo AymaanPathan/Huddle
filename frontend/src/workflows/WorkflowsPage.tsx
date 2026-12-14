@@ -4,7 +4,7 @@ import { readableTime, timeAgo, useNow } from '../lib/time';
 import type { CarePlan, DashboardContact, Overview } from '../lib/types';
 import { Canvas } from './Canvas';
 import { Composer } from './Composer';
-import { isTimed, workflowsOf } from './describe';
+import { isNeed, isTimed, workflowsOf } from './describe';
 import type { Workflow } from './describe';
 import { drawWorkflow } from './graph';
 import type { PlanDraft } from './usePlanDraft';
@@ -126,6 +126,9 @@ export function WorkflowsPage({ overview, draft, me, onChooseMe }: Props) {
         </div>
         {selected && isTimed(selected.kind) && !timedRulesRun && (
           <p className="note note-warm board-note">You can plan this now, but Huddle can't make calls at set times yet.</p>
+        )}
+        {selected && isNeed(selected.kind) && (
+          <p className="note note-warm board-note">For now Huddle texts the first person. Calling them one by one until someone says yes comes next.</p>
         )}
         <Canvas
           key={drawing}

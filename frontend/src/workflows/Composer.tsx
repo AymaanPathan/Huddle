@@ -22,6 +22,7 @@ export function Composer({ overview, draft, me, onChooseMe }: Props) {
   const ideas = [
     `Call ${address} every day at 9 am. If there's no answer after two tries, treat it as an emergency.`,
     `If ${address} falls, ring ${other} first, then me.`,
+    'Money things come to me, but not at night.',
     "If it's night for me, don't call, just text.",
     `Remind ${address} about the BP tablet at 8 pm.`,
   ];

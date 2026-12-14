@@ -1,4 +1,4 @@
-import type { CarePlan, Overview } from '../lib/types';
+import type { CarePlan, Need, Overview } from '../lib/types';
 import { names } from '../lib/people';
 import { readableTime } from '../lib/time';
 import type { Workflow } from './describe';
@@ -44,6 +44,8 @@ export function drawWorkflow(workflow: Workflow, plan: CarePlan, overview: Overv
       return drawTimedCall(workflow, overview);
     case 'missed_call':
       return drawMissedCall(overview);
+    default:
+      return drawNeed(workflow, workflow.kind, plan, overview);
   }
 }
 
@@ -195,6 +197,53 @@ function drawTimedCall(workflow: Workflow, overview: Overview): Graph {
       { from: 'call', to: 'missed', label: 'no answer' },
     ],
   };
+}
+
+const NEED_STEPS: Record<Need, { title: string; detail: string; chosen: string }> = {
+  medicine: { title: 'needs medicine', detail: '“BP ki dawai” is found in the medicine list', chosen: 'Helps with errands, nearest first' },
+  ride: { title: 'needs a ride', detail: 'Where to, and when', chosen: 'Helps with rides, nearest first' },
+  bill: { title: 'has a bill to pay', detail: 'Or anything else about money', chosen: 'Helps with money' },
+  doctor_visit: { title: 'has to see a doctor', detail: 'Which doctor, and when', chosen: 'Helps with health or rides, nearest first' },
+  errand: { title: 'needs something done', detail: 'Shopping, a pickup, a repair', chosen: 'Helps with errands, nearest first' },
+  lonely: { title: 'would like company', detail: 'Huddle talks with them too', chosen: 'Anyone in the circle' },
+};
+
+function drawNeed(workflow: Workflow, need: Need, plan: CarePlan, overview: Overview): Graph {
+  const { title, detail, chosen } = NEED_STEPS[need];
+  const ids = workflow.rule?.do.ring.flatMap((g) => g.contacts) ?? overview.helpersFor[need];
+  const nights = new Map(plan.quietHours.map((q) => [q.contact, `${readableTime(q.from)} – ${readableTime(q.to)}`]));
+  const atNight = ids.filter((id) => nights.has(id));
+  const steps: Step[] = [
+    { id: 'when', kind: 'when', title: `${overview.parent.address} ${title}`, detail, order: 0, lane: 0 },
+    {
+      id: 'who',
+      kind: 'check',
+      title: 'Who to ask, in this order',
+      ...(workflow.rule ? {} : { detail: chosen }),
+      people: ids.map((id, i) => ({ id, note: i === 0 ? 'first' : 'if not' })),
+      order: 1,
+      lane: 0,
+    },
+    { id: 'text', kind: 'text', title: 'Text the first one', detail: 'With what is needed, and when', order: 2, lane: 0 },
+    { id: 'board', kind: 'done', title: 'Keep it on the page', detail: 'Until someone marks it done', order: 3, lane: 0 },
+  ];
+  const links: Link[] = [
+    { from: 'when', to: 'who' },
+    { from: 'who', to: 'text' },
+    { from: 'text', to: 'board' },
+  ];
+  if (atNight.length > 0) {
+    steps.push({
+      id: 'night',
+      kind: 'check',
+      title: 'Asked last at night',
+      people: atNight.map((id) => ({ id, note: nights.get(id) ?? '' })),
+      order: 1,
+      lane: 1,
+    });
+    links.push({ from: 'who', to: 'night' });
+  }
+  return { steps, links };
 }
 
 function drawMissedCall(overview: Overview): Graph {

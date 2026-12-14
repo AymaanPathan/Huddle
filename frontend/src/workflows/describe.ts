@@ -1,4 +1,4 @@
-import type { CarePlan, Overview, Rule } from '../lib/types';
+import type { CarePlan, Need, Overview, Rule } from '../lib/types';
 import { names } from '../lib/people';
 import { readableTime } from '../lib/time';
 
@@ -22,10 +22,19 @@ const TITLES: Record<WorkflowKind, string> = {
   check_in: 'Daily check-in',
   medicine_reminder: 'Medicine reminder',
   missed_call: 'Gives a missed call',
+  medicine: 'Medicine has run out',
+  ride: 'Needs a ride',
+  bill: 'Bills and money',
+  doctor_visit: 'Doctor visit',
+  errand: 'Errands',
+  lonely: 'Feels lonely',
 };
 
+const NEEDS: readonly Need[] = ['medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely'];
+export const isNeed = (kind: WorkflowKind): kind is Need => (NEEDS as readonly string[]).includes(kind);
+
 /** Most urgent first. */
-const ORDER: WorkflowKind[] = ['emergency', 'medical', 'wants_to_talk', 'check_in', 'medicine_reminder', 'missed_call'];
+const ORDER: WorkflowKind[] = ['emergency', 'medical', 'wants_to_talk', 'medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely', 'check_in', 'medicine_reminder', 'missed_call'];
 
 export const isTimed = (kind: WorkflowKind): boolean => kind === 'check_in' || kind === 'medicine_reminder';
 
@@ -55,6 +64,9 @@ export function workflowsOf(plan: CarePlan, overview: Overview): Workflow[] {
     list.push({ ...builtIn('emergency'), rule: ringEveryone(overview) });
   }
   if (!plan.rules.some((r) => r.when.trigger === 'wants_to_talk')) list.push(builtIn('wants_to_talk'));
+  for (const need of NEEDS) {
+    if (!plan.rules.some((r) => r.when.trigger === need)) list.push(builtIn(need));
+  }
   list.push(builtIn('missed_call'));
   return list.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }
