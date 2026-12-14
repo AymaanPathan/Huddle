@@ -59,7 +59,7 @@
 .live-time strong { display: block; font-size: 2.1rem; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
 .live-people { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .live-people li { display: grid; grid-template-columns: 40px 1fr; align-content: center; column-gap: 12px; padding: 10px 14px 10px 10px; border-radius: 12px; background: var(--raised); line-height: 1.3; transition: background 0.4s; }
-.live-people li > span:last-child { font-size: 0.92rem; color: var(--soft); }
+.live-people li > strong + span { font-size: 0.92rem; color: var(--soft); }
 .live-icon { grid-row: span 2; align-self: center; position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--line); color: var(--soft); transition: background 0.4s, color 0.4s; }
 [data-state='ringing'] > .live-icon { background: var(--lamp); color: var(--on-lamp); }
 [data-state='ringing'] > .live-icon::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--lamp); animation: ring 1.5s var(--ease) infinite; }
@@ -112,4 +112,39 @@
 }
 @media (max-width: 480px) {
   .steps li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* ── What the parent needs ────────────────────────────────── */
+.needs ul { display: grid; }
+.needs li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 4px 18px; align-items: start; padding: 16px 0; border-top: 1px solid var(--line); }
+.needs li:first-child { padding-top: 4px; border-top: 0; }
+.needs li:last-child { padding-bottom: 0; }
+.need-urgency { width: fit-content; padding: 2px 10px; border-radius: 7px; background: var(--raised); color: var(--soft); font-size: 0.88rem; font-weight: 500; }
+[data-urgency='urgent'] .need-urgency { background: var(--coral-dim); color: #f9c3b3; }
+[data-urgency='today'] .need-urgency { background: var(--lamp-dim); color: var(--lamp); }
+[data-done] .need-urgency { background: var(--raised); color: var(--sage); }
+[data-done] .need-what { opacity: 0.65; }
+.need-what strong { font-size: 1.08rem; }
+.need-what p { color: var(--soft); text-wrap: pretty; }
+.need-what .need-status { margin-top: 5px; color: var(--text); }
+.need-status span { margin-left: 10px; color: var(--faint); font-size: 0.9rem; }
+.need-actions { display: flex; gap: 8px; }
+
+/* ── Practice phones (demo only) ──────────────────────────── */
+.practice { display: grid; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.practice-call { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.practice-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.practice-examples button { padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--soft); font-size: 0.9rem; transition: color 0.2s, border-color 0.2s; }
+.practice-examples button:hover { color: var(--text); border-color: var(--soft); }
+.practice form { display: flex; align-items: center; gap: 8px; }
+.practice input { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--ground); color: var(--text); font: inherit; }
+.practice-phone { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 4px; }
+.practice-phone q { quotes: '“' '”'; color: var(--soft); font-size: 0.92rem; line-height: 1.4; }
+.practice-phone > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.practice-phone .button { padding: 5px 12px; }
+
+@media (max-width: 720px) {
+  .needs li { grid-template-columns: minmax(0, 1fr); }
+  .need-actions { margin-top: 6px; }
+  .need-status span { display: block; margin-left: 0; }
 }

@@ -5,6 +5,7 @@ import type { DashboardContact, Overview } from '../lib/types';
 import { Conversation } from './Conversation';
 import { Family } from './Family';
 import { LiveHelp } from './LiveHelp';
+import { Needs } from './Needs';
 import { SkyStrip } from './SkyStrip';
 import { Timeline } from './Timeline';
 
@@ -44,6 +45,7 @@ export function ParentPage({ overview, now, me }: Props) {
       </header>
 
       {live && <LiveHelp overview={overview} live={live} />}
+      <Needs overview={overview} now={now} me={me} />
       <SkyStrip overview={overview} now={now} />
 
       <div className="columns">

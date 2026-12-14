@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { clock, dayName } from '../lib/time';
 import type { Overview } from '../lib/types';
+import { PracticeCall } from './PracticeCall';
 
 /** What the parent and Huddle said to each other, live during a call. */
 export function Conversation({ overview, now }: { overview: Overview; now: Date }) {
@@ -52,6 +53,7 @@ export function Conversation({ overview, now }: { overview: Overview; now: Date 
           ))}
         </div>
       )}
+      {overview.practice && <PracticeCall overview={overview} practice={overview.practice} />}
     </section>
   );
 }

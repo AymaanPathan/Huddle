@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { useMemo } from 'react';
 import { clock, dayName } from '../lib/time';
-import type { Overview, TimelineEvent } from '../lib/types';
+import type { Need, Overview, TimelineEvent } from '../lib/types';
 
 /** One line on the timeline, or an incident with all its steps. */
 interface Entry {
@@ -13,6 +13,8 @@ interface Entry {
   steps: TimelineEvent[];
 }
 
+const NEEDS = new Set<string>(['medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely'] satisfies Need[]);
+
 function toEntries(events: TimelineEvent[]): Entry[] {
   const incidents = new Map<string, Entry>();
   const entries: Entry[] = [];
@@ -20,25 +22,27 @@ function toEntries(events: TimelineEvent[]): Entry[] {
     const { id, at, incidentId } = event;
     if (incidentId) {
       const isEmergency = event.type === 'emergency';
+      // These say what it is about, so they become the title.
+      const isOpening = isEmergency || event.type === 'need';
       let entry = incidents.get(incidentId);
       if (!entry) {
         entry = {
           id,
           at,
           incidentId,
-          title: isEmergency ? event.text : 'Connecting to the family',
+          title: isOpening ? event.text : 'Connecting to the family',
           tone: isEmergency ? 'alert' : 'warm',
           steps: [],
         };
         incidents.set(incidentId, entry);
         entries.push(entry);
       }
-      if (!isEmergency) entry.steps.push(event);
+      if (!isOpening || event.id !== entry.id) entry.steps.push(event);
       continue;
     }
     if (event.type === 'situation') {
-      // An emergency has its own entry, so its report would say the same thing twice.
-      if (event.data.category?.startsWith('emergency')) continue;
+      // An emergency or a need has its own entry, so its report would say the same thing twice.
+      if (event.data.category?.startsWith('emergency') || NEEDS.has(event.data.category ?? '')) continue;
       entries.push({ id, at, incidentId, title: event.data.summary ?? event.text, tone: 'calm', steps: [] });
       continue;
     }

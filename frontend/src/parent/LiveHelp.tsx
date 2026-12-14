@@ -2,6 +2,7 @@ import { Check, Moon, Phone, PhoneCall, PhoneOff } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNow } from '../lib/time';
 import type { LiveIncident, Overview } from '../lib/types';
+import { PracticePhone } from './PracticeCall';
 
 /** What is being done right now, person by person. */
 export function LiveHelp({ overview, live }: { overview: Overview; live: LiveIncident }) {
@@ -45,6 +46,7 @@ export function LiveHelp({ overview, live }: { overview: Overview; live: LiveInc
               </span>
               <strong>{c.name}</strong>
               <span>{text}</span>
+              {overview.practice && <PracticePhone contactId={c.id} name={c.name} practice={overview.practice} />}
             </li>
           );
         })}
