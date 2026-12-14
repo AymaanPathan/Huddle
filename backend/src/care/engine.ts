@@ -28,6 +28,20 @@ export interface ParentLine {
 
 export type IncidentStatus = 'ringing' | 'claimed' | 'connected' | 'unanswered' | 'closed';
 
+/** What is happening right now, for the dashboard. */
+export interface LiveIncident {
+  id: string;
+  kind: 'emergency' | 'talk';
+  summary: string;
+  startedAt: string;
+  status: IncidentStatus;
+  claimedBy: string | null;
+  /** Contact ids per ringing step, in the order they are tried. */
+  steps: string[][];
+  currentStep: number;
+  ringing: string[];
+}
+
 export interface Incident {
   id: string;
   kind: 'emergency' | 'talk';
@@ -48,6 +62,7 @@ interface ActiveIncident extends Incident {
   /** Contacts in the current group whose call hasn't ended yet. */
   waitingFor: Set<string>;
   finishStep: () => void;
+  currentStep: number;
   restarts: number;
 }
 
@@ -90,10 +105,31 @@ export class CareEngine {
     return this.openIncident(callSid)?.status === 'ringing';
   }
 
+  live(): LiveIncident | null {
+    const open = [...this.incidents.values()].filter(isOpen);
+    const i = open.find((incident) => incident.kind === 'emergency') ?? open[0];
+    if (!i) return null;
+    return {
+      id: i.id,
+      kind: i.kind,
+      summary: i.summary,
+      startedAt: i.startedAt.toISOString(),
+      status: i.status,
+      claimedBy: i.claimedBy?.id ?? null,
+      steps: i.plan.steps.map((step) => step.contacts.map((c) => c.id)),
+      currentStep: i.currentStep,
+      ringing: i.status === 'ringing' ? [...i.waitingFor] : [],
+    };
+  }
+
   /** Acts on what the AI understood. Returns what the AI should know about it. */
   report(callSid: string, situation: Situation): string {
     const { category, summary, person_requested: person } = situation;
-    this.timeline.record('situation', `${category} (${situation.urgency}): ${summary} State: ${situation.parent_state}`);
+    this.timeline.record('situation', `${category} (${situation.urgency}): ${summary} State: ${situation.parent_state}`, null, {
+      category,
+      summary,
+      state: situation.parent_state,
+    });
 
     switch (category) {
       case 'emergency_fall':
@@ -130,7 +166,7 @@ export class CareEngine {
 
     incident.status = 'claimed';
     incident.claimedBy = contact;
-    this.timeline.record('claimed', `${contact.name} pressed 1 and took charge`, incident.id);
+    this.timeline.record('claimed', `${contact.name} pressed 1 and took charge`, incident.id, { contacts: [contact.id] });
     this.hangUpExcept(incident, contact.id);
     incident.finishStep();
     return true;
@@ -146,7 +182,7 @@ export class CareEngine {
     const line = this.lineFor(incident);
     if (line) {
       line.moveToConference(incident.id);
-      this.timeline.record('connected', `${contact.name} is connected to ${this.parentName}`, incident.id);
+      this.timeline.record('connected', `${contact.name} is connected to ${this.parentName}`, incident.id, { contacts: [contact.id] });
     } else {
       this.timeline.record('call', `${this.parentName} is not on the line. Calling him to join ${contact.name}`, incident.id);
       this.phone.callParentIntoConference(incident.id).catch((err: unknown) => {
@@ -167,7 +203,7 @@ export class CareEngine {
     const contact = incident?.claimedBy;
     if (!incident || !contact || incident.status !== 'connected') return;
     incident.status = 'closed';
-    this.timeline.record('problem', `${this.parentName} did not answer. Told ${contact.name} to check on him`, incident.id);
+    this.timeline.record('unreachable', `${this.parentName} did not answer. Told ${contact.name} to check on him`, incident.id, { contacts: [contact.id] });
 
     const callId = incident.calls.get(contact.id);
     if (!callId) return;
@@ -192,7 +228,7 @@ export class CareEngine {
     if (incident.status !== 'ringing' || !incident.waitingFor.has(contact.id)) return;
 
     const reason = callStatus === 'completed' ? 'did not take charge' : callStatus.replace('-', ' ');
-    this.timeline.record('ringing', `${contact.name}: ${reason}`, incident.id);
+    this.timeline.record('ringing', `${contact.name}: ${reason}`, incident.id, { contacts: [contact.id] });
     this.contactDone(incident, contact.id);
   }
 
@@ -201,7 +237,7 @@ export class CareEngine {
     const incident = this.incidents.get(incidentId);
     if (incident?.status !== 'connected') return;
     incident.status = 'closed';
-    this.timeline.record('call', `Call with ${incident.claimedBy?.name ?? 'the family'} ended`, incident.id);
+    this.timeline.record('closed', `Call with ${incident.claimedBy?.name ?? 'the family'} ended`, incident.id);
   }
 
   // ── Internals ──────────────────────────────────────────────
@@ -264,6 +300,7 @@ export class CareEngine {
       hungUp: new Set(),
       waitingFor: new Set(),
       finishStep: () => undefined,
+      currentStep: 0,
       restarts: 0,
     };
     this.incidents.set(incident.id, incident);
@@ -280,8 +317,9 @@ export class CareEngine {
     // A restart begins its own round, so this one must stop.
     const round = incident.restarts;
     const isOver = (): boolean => incident.status !== 'ringing' || incident.restarts !== round;
-    for (const step of incident.plan.steps) {
+    for (const [index, step] of incident.plan.steps.entries()) {
       if (isOver()) return;
+      incident.currentStep = index;
       await this.ringTogether(incident, step.contacts, step.seconds);
     }
     if (!isOver()) this.nobodyAnswered(incident);
@@ -289,7 +327,7 @@ export class CareEngine {
 
   /** Resolves when someone takes charge, everyone's call has ended, or time runs out. */
   private ringTogether(incident: ActiveIncident, contacts: Contact[], seconds: number): Promise<void> {
-    this.timeline.record('ringing', `Ringing ${nameList(contacts)}`, incident.id);
+    this.timeline.record('ringing', `Ringing ${nameList(contacts)}`, incident.id, { contacts: contacts.map((c) => c.id) });
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.hangUpExcept(incident, null);
@@ -350,7 +388,7 @@ export class CareEngine {
       return;
     }
 
-    this.timeline.record('problem', 'Nobody in the family answered', incident.id);
+    this.timeline.record('unanswered', 'Nobody in the family answered', incident.id);
     this.text(
       incident,
       this.family.contacts,
@@ -379,7 +417,7 @@ export class CareEngine {
       if (!contact.phone) continue;
       this.phone.sms(contact, message).then(
         () => {
-          this.timeline.record('sms', `To ${contact.name}: ${message}`, incident?.id);
+          this.timeline.record('sms', `To ${contact.name}: ${message}`, incident?.id, { contacts: [contact.id] });
         },
         (err: unknown) => {
           this.problem(`Couldn't text ${contact.name} "${message}"`, err, incident);

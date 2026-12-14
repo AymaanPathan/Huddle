@@ -5,12 +5,14 @@ import { spokenLanguage } from '../ai/safetyNet.js';
 import type { SpokenLanguage } from '../ai/tools.js';
 import type { CareEngine } from '../care/engine.js';
 import type { Family } from '../family/family.js';
+import type { Timeline } from '../timeline.js';
 import type { RelayInbound, RelayOutbound } from '../types/twilio.js';
 
 export interface RelayDependencies {
   provider: AiProvider;
   family: Family;
   engine: CareEngine;
+  timeline: Timeline;
 }
 
 const RELAY_LANGUAGE = { hi: 'hi-IN', en: 'en-US' } as const;
@@ -31,11 +33,12 @@ const NOT_REGISTERED =
  * Handles one ConversationRelay WebSocket: Twilio sends us what the caller
  * said (already transcribed) and we stream back text for it to speak.
  */
-export function handleRelaySession(ws: WebSocket, { provider, family, engine }: RelayDependencies): void {
+export function handleRelaySession(ws: WebSocket, { provider, family, engine, timeline }: RelayDependencies): void {
   let agent: CallAgent | null = null;
   let callSid = 'unknown';
   let language: SpokenLanguage = 'hi';
   let leaving = false;
+  let isRegistered = false;
   let replies: Promise<unknown> = Promise.resolve();
   let quietSince = Date.now();
   let comforted = 0;
@@ -45,6 +48,10 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
   };
   const log = (text: string): void => {
     console.log(`[${callSid.slice(-6)}] ${text}`);
+  };
+  /** Only the parent's own calls are kept, for the family to read. */
+  const remember = (speaker: 'parent' | 'huddle', text: string): void => {
+    if (isRegistered && text.trim()) timeline.said(callSid, speaker, text.trim());
   };
   const speak = (token: string): void => {
     quietSince = Math.max(quietSince, Date.now()) + token.length * MS_PER_CHARACTER;
@@ -57,6 +64,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
       if (leaving) return;
       const line = text[language];
       log(`Huddle: ${line}`);
+      remember('huddle', line);
       speak(line);
       send({ type: 'text', token: '', last: true });
       agent?.addSpoken(line);
@@ -72,11 +80,12 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
   const onSetup = (message: Extract<RelayInbound, { type: 'setup' }>): void => {
     callSid = message.callSid;
     const { isParent, greeting = '', language: startLanguage } = message.customParameters ?? {};
-    const isRegistered = isParent === 'true';
+    isRegistered = isParent === 'true';
     language = startLanguage === 'en-US' ? 'en' : 'hi';
     quietSince = Date.now() + greeting.length * MS_PER_CHARACTER;
     log(`connected to the AI${isRegistered ? '' : ' (unregistered caller: the family will not be called)'}`);
 
+    remember('huddle', greeting);
     if (isRegistered) {
       engine.parentConnected(callSid, {
         say,
@@ -109,6 +118,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
 
   const onPrompt = (current: CallAgent, message: Extract<RelayInbound, { type: 'prompt' }>): void => {
     log(`caller (${message.lang}): ${message.voicePrompt}`);
+    remember('parent', message.voicePrompt);
     const started = Date.now();
     quietSince = started;
     let reply = '';
@@ -122,6 +132,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
       .then((finished) => {
         if (reply) {
           log(`AI${finished ? '' : ' (cut off)'}: ${reply}`);
+          remember('huddle', finished ? reply : `${reply} …`);
           language = spokenLanguage(reply);
         }
         // An interrupted reply must not close the turn: the next reply owns it.
@@ -165,6 +176,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine }: 
     clearInterval(keepCompany);
     agent?.interrupt();
     engine.parentDisconnected(callSid);
+    if (isRegistered && !leaving) timeline.record('call', `The call with ${family.parent.address} ended`);
     log('left the AI');
   });
 

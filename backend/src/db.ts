@@ -19,8 +19,19 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
       at TEXT NOT NULL,
       type TEXT NOT NULL,
       text TEXT NOT NULL,
-      incident_id TEXT
+      incident_id TEXT,
+      data TEXT
+    );
+    CREATE TABLE IF NOT EXISTS conversation (
+      id INTEGER PRIMARY KEY,
+      call_sid TEXT NOT NULL,
+      at TEXT NOT NULL,
+      speaker TEXT NOT NULL,
+      text TEXT NOT NULL
     );
   `);
+  // Databases made before the dashboard existed don't have this column.
+  const columns = db.prepare('PRAGMA table_info(timeline)').all();
+  if (!columns.some((c) => c.name === 'data')) db.exec('ALTER TABLE timeline ADD COLUMN data TEXT');
   return db;
 }
