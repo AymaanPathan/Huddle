@@ -12,6 +12,9 @@ export type TimelineType =
   | 'unreachable'
   | 'sms'
   | 'plan'
+  | 'family'
+  | 'need'
+  | 'resolved'
   | 'problem';
 
 /** Details the dashboard needs, so it never has to read them out of the text. */
@@ -45,12 +48,17 @@ export class Timeline {
 
   constructor(private readonly db: DatabaseSync) {}
 
+  /** Something the page shows has changed, without being worth a line on the timeline. */
+  changed(): void {
+    for (const listener of this.listeners) listener();
+  }
+
   record(type: TimelineType, text: string, incidentId: string | null = null, data: TimelineData = {}): void {
     console.log(`${type === 'emergency' ? '🚨' : '•'} [${type}] ${text}`);
     this.db
       .prepare('INSERT INTO timeline (at, type, text, incident_id, data) VALUES (?, ?, ?, ?, ?)')
       .run(new Date().toISOString(), type, text, incidentId, JSON.stringify(data));
-    this.notify();
+    this.changed();
   }
 
   /** Keeps one line of a conversation between the parent and the AI. */
@@ -58,7 +66,7 @@ export class Timeline {
     this.db
       .prepare('INSERT INTO conversation (call_sid, at, speaker, text) VALUES (?, ?, ?, ?)')
       .run(callSid, new Date().toISOString(), speaker, text);
-    this.notify();
+    this.changed();
   }
 
   /** Calls the listener after every change. Returns a function that stops it. */
@@ -98,9 +106,5 @@ export class Timeline {
   lastHeard(): string | null {
     const row = this.db.prepare("SELECT at FROM conversation WHERE speaker = 'parent' ORDER BY id DESC LIMIT 1").get();
     return row ? String(row.at) : null;
-  }
-
-  private notify(): void {
-    for (const listener of this.listeners) listener();
   }
 }

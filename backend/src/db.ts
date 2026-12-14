@@ -29,6 +29,13 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
       speaker TEXT NOT NULL,
       text TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS huddles (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      status TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
   `);
   // Databases made before the dashboard existed don't have this column.
   const columns = db.prepare('PRAGMA table_info(timeline)').all();
