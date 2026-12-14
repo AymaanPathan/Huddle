@@ -17,7 +17,7 @@ const ChangesSchema = z.object({
 const DRAFT_TOOL: ToolDefinition = {
   name: 'change_care_plan',
   description: 'Submit the changes to the care plan for the family to check and confirm.',
-  schema: { ...z.toJSONSchema(ChangesSchema), type: 'object' },
+  schema: { ...z.toJSONSchema(ChangesSchema, { io: 'input' }), type: 'object' },
 };
 
 const MAX_ATTEMPTS = 3;
@@ -103,7 +103,7 @@ function isRejectedToolCall(err: unknown): err is Error {
 
 function plannerPrompt(family: Family, author: Contact, current: CarePlan | null): string {
   const contacts = family.contacts
-    .map((c) => `- id "${c.id}": ${c.name}, ${c.relation}, lives in ${c.city} (${c.timeZone})`)
+    .map((c) => `- id "${c.id}": ${c.name}, ${c.relation}, lives in ${c.city} (${c.timeZone})${c.skills.length > 0 ? `, helps with: ${c.skills.join(', ')}` : ''}`)
     .join('\n');
   const rules = current?.rules.map((r, i) => `${i + 1}. ${JSON.stringify(r)}`).join('\n') ?? 'none yet';
   return `You turn a family's plain words into a care plan for ${family.parent.name} (called ${family.parent.address}, Papa, Dad, Mom or similar), who lives alone in ${family.parent.city}.
@@ -123,9 +123,11 @@ Rules:
 - Go through the request sentence by sentence. Every part must end up in a rule, in quiet hours or in notSupported. Never leave a part out silently.
 - Only include what the family asked for. Never invent contacts, times or rules. Put anything you cannot express in notSupported.
 - People called "together" or "at the same time" go in one ring group. "First X, then Y" means separate groups. Ring for 30 seconds unless told otherwise.
+- Everyday needs (medicine, ride, bill, doctor_visit, errand, lonely) are one rule each. "Rides and pickups to X" is always three rules: ride, errand and medicine. "Money things to X" is a bill rule.
+- "Not at night" about an everyday need is a quietHours entry too. Use call_last for emergencies there, unless that contact already has quiet hours or the request says something about emergencies.
 - "If it's night, don't call me, just text" is a quietHours entry with text_only. "Only call me if nobody else answers" at night is call_last. Night is 23:00 to 07:00 unless told otherwise. When someone has quiet hours, still put them in a ring group, so they are called during the day.
 - Everyone not in charge is texted automatically, so "text the others" needs nothing extra.
 - Unless told otherwise: tries 2 and minutesBetweenTries 10 for calls to the parent, tries 1 for other rules, days "any", forDays null.
-- check_in and medicine_reminder are calls to the parent, and are supported. Their ring is [].
+- check_in and medicine_reminder are calls to the parent, and are supported. Their ring is []. Unless told otherwise, an unanswered check_in is ifNoAnswer start_emergency.
 - "treat it as an emergency" is ifNoAnswer start_emergency, which uses the emergency rule.`;
 }

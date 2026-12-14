@@ -12,27 +12,30 @@ const ContactIds = z.array(z.string());
 export const RuleSchema = z.object({
   when: z.object({
     trigger: z
-      .enum(['emergency', 'medical', 'wants_to_talk', 'check_in', 'medicine_reminder'])
-      .describe('emergency = fall, hurt or needs help. medical = chest pain, breathing trouble, very sick.'),
-    times: z.array(Time).describe("check_in and medicine_reminder only: call times in the parent's time zone. Otherwise []."),
-    forDays: z.number().int().min(1).max(365).nullable().describe('Stop after this many days; null = no end.'),
+      .enum(['emergency', 'medical', 'wants_to_talk', 'check_in', 'medicine_reminder', 'medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely'])
+      .describe(
+        'emergency = fall, hurt or needs help. medical = chest pain, breathing trouble, very sick. medicine = medicine has run out. bill = bills and anything about money. errand = shopping, pickups, repairs. lonely = wants company.',
+      ),
+    times: z.array(Time).default([]).describe("check_in and medicine_reminder only: call times in the parent's time zone. Otherwise []."),
+    forDays: z.number().int().min(1).max(365).nullable().default(null).describe('Stop after this many days; null = no end.'),
   }),
   check: z.object({
     days: z.enum(['any', 'weekdays', 'weekends']),
-    person: z.string().nullable().describe('wants_to_talk only: contact id the rule is about; null = anyone.'),
+    person: z.string().nullable().default(null).describe('wants_to_talk only: contact id the rule is about; null = anyone.'),
     tries: z.number().int().min(1).max(5).describe('check_in and medicine_reminder: how many calls before giving up.'),
     minutesBetweenTries: z.number().int().min(1).max(120),
   }),
   do: z.object({
     ring: z
       .array(z.object({ contacts: ContactIds, seconds: z.number().int().min(15).max(60) }))
-      .describe('Groups rung one after another. Contacts inside one group ring at the same time. [] for check_in and medicine_reminder, which call the parent.'),
-    text: ContactIds.describe('Contacts who get an SMS straight away (emergencies), or if there is no answer (calls to the parent).'),
-    textUpdateAfterCall: ContactIds.describe('check_in and medicine_reminder: who gets a short SMS update after each call.'),
+      .describe('Groups tried one after another. Contacts inside one group ring at the same time. For medicine, ride, bill, doctor_visit, errand and lonely: one contact per group, in the order to ask. [] for check_in and medicine_reminder, which call the parent.'),
+    text: ContactIds.default([]).describe('Contacts who get an SMS straight away (emergencies), or if there is no answer (calls to the parent).'),
+    textUpdateAfterCall: ContactIds.default([]).describe('check_in and medicine_reminder: who gets a short SMS update after each call.'),
     ifNoAnswer: z
       .enum(['nothing', 'text', 'start_emergency'])
+      .default('nothing')
       .describe("check_in and medicine_reminder: what happens if the parent doesn't answer any try."),
-    say: z.string().nullable().describe('medicine_reminder: what to remind the parent about, e.g. "BP tablet".'),
+    say: z.string().nullable().default(null).describe('medicine_reminder: what to remind the parent about, e.g. "BP tablet".'),
   }),
 });
 
@@ -53,6 +56,10 @@ export const CarePlanSchema = z.object({
 export type Rule = z.infer<typeof RuleSchema>;
 export type CarePlan = z.infer<typeof CarePlanSchema>;
 export type EmergencyKind = 'emergency' | 'medical';
+export type Trigger = Rule['when']['trigger'];
+
+const EVERYDAY: readonly Trigger[] = ['medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely'];
+const isEveryday = (trigger: Trigger): boolean => EVERYDAY.includes(trigger);
 
 const NIGHT = { from: '23:00', to: '07:00' };
 
@@ -91,12 +98,13 @@ export function planProblems(plan: CarePlan, family: Family): string[] {
     if (rule.check.person) mustExist(rule.check.person);
 
     const isEmergency = trigger === 'emergency' || trigger === 'medical';
-    if (isEmergency && !rule.do.ring.some((g) => g.contacts.length > 0)) problems.push(`The ${trigger} rule must ring at least one contact.`);
+    const needsPeople = isEmergency || isEveryday(trigger);
+    if (needsPeople && !rule.do.ring.some((g) => g.contacts.length > 0)) problems.push(`The ${trigger} rule must ring at least one contact.`);
     if ((trigger === 'check_in' || trigger === 'medicine_reminder') && times.length === 0) {
       problems.push(`The ${trigger} rule needs at least one time.`);
     }
     if (trigger === 'medicine_reminder' && !rule.do.say) problems.push('The medicine_reminder rule needs "say": what to remind about.');
-    if (isEmergency) {
+    if (needsPeople) {
       const key = `${trigger}/${rule.check.days}`;
       if (seen.has(key)) problems.push(`Two ${trigger} rules for "${rule.check.days}" days. Merge them into one.`);
       seen.add(key);
@@ -108,6 +116,27 @@ export function planProblems(plan: CarePlan, family: Family): string[] {
   return problems;
 }
 
+/** The plan for when someone leaves the circle: nothing calls or texts them any more. */
+export function withoutContact(plan: CarePlan, id: string): CarePlan {
+  const others = (ids: string[]): string[] => ids.filter((other) => other !== id);
+  return {
+    rules: plan.rules
+      .filter((rule) => rule.check.person !== id)
+      .map((rule) => ({
+        ...rule,
+        do: {
+          ...rule.do,
+          ring: rule.do.ring.map((g) => ({ ...g, contacts: others(g.contacts) })).filter((g) => g.contacts.length > 0),
+          text: others(rule.do.text),
+          textUpdateAfterCall: others(rule.do.textUpdateAfterCall),
+        },
+      }))
+      // Without a rule, Huddle asks whoever helps with that kind of thing.
+      .filter((rule) => !isEveryday(rule.when.trigger) || rule.do.ring.length > 0),
+    quietHours: plan.quietHours.filter((q) => q.contact !== id),
+  };
+}
+
 export interface RingPlan {
   steps: { contacts: Contact[]; seconds: number }[];
   /** Texted at the start instead of (or as well as) being called. */
@@ -117,9 +146,9 @@ export interface RingPlan {
 /** Works out who to ring right now, and in what order. */
 export function ringPlan(plan: CarePlan, family: Family, kind: EmergencyKind, at: Date): RingPlan {
   const rule =
-    matchingRule(plan, family, kind, at) ??
-    matchingRule(plan, family, 'emergency', at) ??
-    matchingRule(defaultPlan(family), family, 'emergency', at);
+    ruleFor(plan, family, kind, at) ??
+    ruleFor(plan, family, 'emergency', at) ??
+    ruleFor(defaultPlan(family), family, 'emergency', at);
   const steps: RingPlan['steps'] = [];
   const textNow = new Set((rule?.do.text ?? []).map((id) => findContact(family, id)).filter((c) => c !== undefined));
   const last: Contact[] = [];
@@ -147,11 +176,20 @@ export function quietRule(plan: CarePlan, contact: Contact, at: Date): 'text_onl
   return plan.quietHours.find((q) => q.contact === contact.id && isWithin(q, contact.timeZone, at))?.emergencies ?? null;
 }
 
-function matchingRule(plan: CarePlan, family: Family, trigger: EmergencyKind, at: Date): Rule | undefined {
+export function ruleFor(plan: CarePlan, family: Family, trigger: Trigger, at: Date): Rule | undefined {
   const today = localTime(family.parent.timeZone, at).isWeekend ? 'weekends' : 'weekdays';
   const rules = plan.rules.filter((r) => r.when.trigger === trigger);
   return rules.find((r) => r.check.days === today) ?? rules.find((r) => r.check.days === 'any');
 }
+
+const EVERYDAY_LABELS = {
+  medicine: 'Medicine has run out',
+  ride: 'Needs a ride',
+  bill: 'Bills and money',
+  doctor_visit: 'Doctor visit',
+  errand: 'Errands',
+  lonely: 'Feels lonely',
+};
 
 /**
  * The plan as plain sentences for the family to confirm. Built from the saved
@@ -175,6 +213,14 @@ export function describePlan(plan: CarePlan, family: Family): string[] {
         if (act.text.length > 0) lines.push(`${label}${days}: text ${names(act.text)} straight away`);
         break;
       }
+      case 'medicine':
+      case 'ride':
+      case 'bill':
+      case 'doctor_visit':
+      case 'errand':
+      case 'lonely':
+        lines.push(`${EVERYDAY_LABELS[when.trigger]}${days}: ask ${act.ring.flatMap((g) => g.contacts).map((id) => names([id])).join(', then ')}`);
+        break;
       case 'wants_to_talk':
         lines.push(`Asks to talk to ${check.person ? names([check.person]) : 'someone'}: call them, and text them to call back if they don't answer`);
         break;

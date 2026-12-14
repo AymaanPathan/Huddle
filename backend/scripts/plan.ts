@@ -16,8 +16,8 @@ import type { Contact } from '../src/family/family.js';
 
 const family = loadFamily();
 const plans = new PlanStore(openDatabase(), family);
-// Getting the plan right matters more than speed here.
-const provider = createProvider(undefined, 'high');
+// More careful than on a call. On "high", Groq's model can think until its limit and never answer.
+const provider = createProvider(undefined, 'medium');
 const rl = createInterface({ input, output });
 
 const show = (lines: string[]): void => {

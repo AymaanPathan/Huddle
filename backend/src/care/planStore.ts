@@ -35,7 +35,7 @@ export class PlanStore {
     if (parsed.success && planProblems(parsed.data, this.family).length === 0) {
       return { id: Number(row.id), plan: parsed.data, author: String(row.author), savedAt: String(row.created_at) };
     }
-    // e.g. a contact was removed from family.json. An emergency must still ring someone.
+    // e.g. family.json was edited by hand. An emergency must still ring someone.
     console.error('The saved care plan no longer fits the family. Using the default plan. Run `npm run plan` to fix it.');
     return null;
   }
