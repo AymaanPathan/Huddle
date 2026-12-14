@@ -8,6 +8,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/parent.css';
 import './styles/workflows.css';
+import './styles/circle.css';
 import { App } from './App';
 
 const root = document.getElementById('root');

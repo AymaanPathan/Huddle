@@ -1,8 +1,8 @@
-import type { CarePlan, DraftResponse } from './types';
+import type { CarePlan, ContactInput, DraftResponse, Overview, ParentInput } from './types';
 
-async function send<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+async function send<T>(path: string, body: unknown, signal?: AbortSignal, method = 'POST'): Promise<T> {
   const res = await fetch(`/api${path}`, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal: signal ?? null,
@@ -20,6 +20,29 @@ export const draftPlan = (author: string, request: string, current: CarePlan | n
 
 export const savePlan = (author: string, request: string, plan: CarePlan, basedOn: number) =>
   send('/plan', { author, request, plan, basedOn });
+
+export const saveParent = (author: string, details: ParentInput) => send('/circle/parent', { author, details }, undefined, 'PUT');
+
+export const addPerson = (author: string, details: ContactInput) => send<{ id: string }>('/circle/people', { author, details });
+
+export const savePerson = (author: string, id: string, details: ContactInput) =>
+  send<{ id: string }>(`/circle/people/${id}`, { author, details }, undefined, 'PUT');
+
+export const removePerson = (author: string, id: string) => send(`/circle/people/${id}`, { author }, undefined, 'DELETE');
+
+export async function getOverview(): Promise<Overview | null> {
+  const res = await fetch('/api/overview').catch(() => null);
+  return res?.ok ? ((await res.json()) as Overview) : null;
+}
+
+export const huddleAction = (author: string, id: string, action: 'take' | 'done') => send(`/huddles/${id}/${action}`, { author });
+
+type PracticeStep =
+  | { do: 'call' | 'hang_up' }
+  | { do: 'say'; text: string }
+  | { do: 'press_1' | 'helper_hang_up'; contact: string };
+
+export const practise = (step: PracticeStep) => send('/practice', step);
 
 export const playDemo = () => send('/demo', {});
 

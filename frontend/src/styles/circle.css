@@ -1,0 +1,95 @@
+.circle-page { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 36px; align-items: start; max-width: 1240px; margin: 0 auto; padding: 40px 40px 64px; }
+.circle-side { position: sticky; top: 24px; display: grid; gap: 6px; min-width: 0; }
+.circle-side h1 { font-size: clamp(1.8rem, 3vw, 2.5rem); font-weight: 620; font-stretch: 106%; line-height: 1.12; letter-spacing: -0.012em; text-wrap: balance; }
+
+/* ── The circle ───────────────────────────────────────────── */
+.orbit { position: relative; width: min(100%, 540px); aspect-ratio: 1; margin: 4px auto 8px; isolation: isolate; }
+.orbit-light { position: absolute; inset: 8% 12% 16%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, rgb(242 184 102 / 0.2), transparent); animation: lamp 7s ease-in-out infinite; }
+.orbit-ring { position: absolute; inset: 11% 15% 19%; z-index: -1; border: 1px solid var(--line-strong); border-radius: 50%; }
+.orbit { --face: 58px; }
+/* Faces sit on the line. The glow keeps it from running through the names. */
+.orbit button { position: absolute; translate: -50% calc(var(--face) / -2); text-shadow: 0 0 5px var(--ground), 0 0 5px var(--ground), 0 0 5px var(--ground), 0 0 5px var(--ground); display: grid; justify-items: center; text-align: center; line-height: 1.25; }
+.orbit strong { font-size: 0.98rem; }
+.face { position: relative; display: grid; place-items: center; width: var(--face); height: var(--face); text-shadow: none; margin-bottom: 5px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--raised); font-size: 1.35rem; font-weight: 600; transition: box-shadow 0.25s, border-color 0.25s; }
+.orbit button:hover .face { border-color: var(--soft); }
+.orbit-person .face { box-shadow: 0 0 0 7px var(--ground); }
+.orbit button[aria-pressed='true'] .face { box-shadow: 0 0 0 4px var(--ground), 0 0 0 6px var(--lamp); }
+
+.orbit button.orbit-parent { --face: 92px; left: 50%; top: 45%; }
+.orbit-parent .face { border-color: var(--lamp); background: var(--lamp); color: var(--on-lamp); font-size: 2.2rem; }
+.orbit-parent strong { font-size: 1.12rem; }
+.orbit-person { width: 124px; }
+.orbit-who { color: var(--soft); font-size: 0.88rem; }
+.orbit-skills { display: flex; gap: 7px; min-height: 18px; padding-top: 3px; color: var(--faint); }
+.orbit-person[data-state='asleep'] .face { background: var(--surface); color: var(--faint); }
+.orbit-person[data-state='missing'] .face { border: 1.5px dashed var(--coral); }
+.orbit-person[data-state='missing'] .orbit-who { color: var(--coral); }
+.face i { position: absolute; right: -5px; bottom: -3px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ground); color: var(--sky); }
+.orbit-person[data-state='missing'] .face i { color: var(--coral); }
+.orbit-new .face { border-style: dashed; background: var(--ground); color: var(--soft); }
+.orbit-new strong { font-weight: 500; color: var(--soft); }
+.orbit[data-crowded] .orbit-person { width: 92px; }
+.orbit[data-crowded] .orbit-skills { display: none; }
+.unsaved { color: var(--lamp); font-size: 0.84rem; }
+
+.huddle-number { display: grid; gap: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
+.huddle-number > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.huddle-number span, .huddle-number p { color: var(--soft); }
+.huddle-number p { max-width: 58ch; font-size: 0.94rem; }
+.huddle-number strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.huddle-number .button { margin-left: auto; padding: 4px 14px; }
+
+/* ── Details ──────────────────────────────────────────────── */
+.person { display: grid; gap: 22px; padding: 24px 26px; }
+.person > header { margin: 0; }
+.person h2 { font-size: 1.4rem; }
+.role { color: var(--soft); text-wrap: pretty; }
+.note a { color: inherit; text-underline-offset: 3px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; align-items: start; }
+.field { display: grid; gap: 5px; min-width: 0; }
+.field[data-wide] { grid-column: 1 / -1; }
+.field > span { color: var(--soft); font-size: 0.92rem; }
+.field small { color: var(--faint); font-size: 0.85rem; line-height: 1.35; }
+.person input:not([type='checkbox']), .field select { width: 100%; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--ground); color: var(--text); font: inherit; transition: border-color 0.2s; }
+.person input::placeholder { color: var(--faint); opacity: 0.75; }
+.person :is(input:not([type='checkbox']), select):focus { outline: 2px solid var(--lamp); outline-offset: -1px; border-radius: 10px; }
+.person fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--line); }
+.person legend { float: left; width: 100%; padding: 0; font-weight: 600; font-size: 1.06rem; }
+.person fieldset > .hint { margin-top: -8px; }
+
+.medicines { display: grid; gap: 10px; }
+.medicines li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.medicines span { color: var(--faint); }
+.icon-button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--faint); transition: background 0.2s, color 0.2s; }
+.icon-button:hover { background: var(--raised); color: var(--text); }
+.button.add { display: flex; align-items: center; gap: 6px; width: fit-content; }
+
+.skills { display: flex; flex-wrap: wrap; gap: 8px; }
+.skills label { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--soft); cursor: pointer; transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.skills label:hover { color: var(--text); }
+.skills label:has(:checked) { border-color: var(--lamp); background: var(--lamp-dim); color: var(--lamp); }
+.skills label:has(:focus-visible) { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.skills input { position: absolute; opacity: 0; pointer-events: none; }
+
+.save-bar { position: sticky; bottom: 0; display: grid; gap: 10px; margin: 0 -26px -24px; padding: 14px 26px 18px; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); background: var(--surface); animation: rise 0.25s var(--ease); }
+.save-bar > div { display: flex; gap: 10px; }
+.leave { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.leave p { width: 100%; }
+.button-alert { border-color: var(--coral); color: var(--coral); }
+
+@media (max-width: 1080px) {
+  .circle-page { grid-template-columns: minmax(0, 1fr); gap: 28px; max-width: 680px; }
+  .circle-side { position: static; }
+}
+@media (max-width: 560px) {
+  .circle-page { padding: 24px 16px 40px; }
+  .orbit-person { width: 96px; }
+  .orbit { --face: 50px; margin-bottom: 30px; }
+  .face { font-size: 1.2rem; }
+  .orbit button.orbit-parent { --face: 74px; }
+  .orbit-parent .face { font-size: 1.8rem; }
+  .huddle-number .button { margin-left: 0; }
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .person { padding: 20px 18px; }
+  .save-bar { margin: 0 -18px -20px; padding-inline: 18px; }
+}

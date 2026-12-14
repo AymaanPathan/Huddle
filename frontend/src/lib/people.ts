@@ -20,8 +20,10 @@ export function mood(status: ParentStatus): Mood {
     case 'on_call':
     case 'unwell':
     case 'handled': // Reached, but not known to be well.
+    case 'asked':
       return 'warm';
     case 'fine':
+    case 'resolved':
       return 'calm';
     case 'heard':
     case 'quiet':
@@ -54,6 +56,13 @@ export function headline(overview: Overview, now: Date): Headline {
       };
     case 'handled':
       return { title: `${nameOf(overview, status.contactId)} reached ${who}.`, detail: `${status.summary ?? ''} They spoke ${when}. Ask ${nameOf(overview, status.contactId)} how things are now.` };
+    case 'resolved':
+      return {
+        title: `${who}'s emergency is over.`,
+        detail: `${status.summary ?? ''} ${nameOf(overview, status.contactId)} marked it as done ${when}.`,
+      };
+    case 'asked':
+      return { title: `${who} asked for something.`, detail: `${status.summary ?? ''} Last spoke ${when}.` };
     case 'on_call':
       return live
         ? { title: `${who} wants to talk to ${names(overview, live.steps[0] ?? [])}.`, detail: 'Huddle is connecting them now.' }

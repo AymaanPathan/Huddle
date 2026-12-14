@@ -1,4 +1,4 @@
-import { HeartPulse, Workflow } from 'lucide-react';
+import { HeartPulse, UsersRound, Workflow } from 'lucide-react';
 import { motion } from 'motion/react';
 import { playDemo } from '../lib/api';
 import { mood } from '../lib/people';
@@ -6,7 +6,7 @@ import type { DashboardContact, Overview } from '../lib/types';
 import { Lamp } from './Lamp';
 import { WhoAmI } from './WhoAmI';
 
-export type Section = 'parent' | 'workflows';
+export type Section = 'parent' | 'circle' | 'workflows';
 
 interface Props {
   overview: Overview;
@@ -15,11 +15,13 @@ interface Props {
   onChooseMe: (id: string) => void;
   isLive: boolean;
   hasUnsaved: boolean;
+  hasUnsavedPeople: boolean;
 }
 
-export function Sidebar({ overview, section, me, onChooseMe, isLive, hasUnsaved }: Props) {
+export function Sidebar({ overview, section, me, onChooseMe, isLive, hasUnsaved, hasUnsavedPeople }: Props) {
   const items = [
-    { id: 'parent', href: '#/', label: overview.parent.address, icon: HeartPulse, dot: isLive ? mood(overview.status) : 'unknown' },
+    { id: 'parent', href: '#/', label: overview.parent.address || 'Home', icon: HeartPulse, dot: isLive ? mood(overview.status) : 'unknown' },
+    { id: 'circle', href: '#/circle', label: 'Circle', icon: UsersRound, dot: hasUnsavedPeople ? 'warm' : null },
     { id: 'workflows', href: '#/workflows', label: 'Workflows', icon: Workflow, dot: hasUnsaved ? 'warm' : null },
   ] as const;
 
@@ -58,7 +60,7 @@ export function Sidebar({ overview, section, me, onChooseMe, isLive, hasUnsaved 
             </button>
           </div>
         )}
-        <WhoAmI label="You are" overview={overview} me={me} onChoose={onChooseMe} />
+        {overview.contacts.length > 0 && <WhoAmI label="You are" overview={overview} me={me} onChoose={onChooseMe} />}
       </div>
     </aside>
   );

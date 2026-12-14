@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { signInFromLink } from './api';
+import { useCallback, useEffect, useState } from 'react';
+import { getOverview, signInFromLink } from './api';
 import type { Overview } from './types';
 
 /** The server sends an update at least every 20 seconds. */
@@ -8,7 +8,7 @@ const STALE_MS = 50_000;
 export type Connection = 'connecting' | 'live' | 'lost' | 'locked';
 
 /** The live picture from the server. When updates stop, it says so instead of showing old news as current. */
-export function useOverview(): { overview: Overview | null; connection: Connection } {
+export function useOverview(): { overview: Overview | null; connection: Connection; refresh: () => Promise<void> } {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [connection, setConnection] = useState<Connection>('connecting');
 
@@ -62,5 +62,11 @@ export function useOverview(): { overview: Overview | null; connection: Connecti
     };
   }, []);
 
-  return { overview, connection };
+  /** Right after saving, so the page never flashes the old details. */
+  const refresh = useCallback(async () => {
+    const fresh = await getOverview();
+    if (fresh) setOverview(fresh);
+  }, []);
+
+  return { overview, connection, refresh };
 }

@@ -1,11 +1,17 @@
 export type {
   CarePlan,
+  ContactInput,
   DashboardContact,
   DraftResponse,
+  Huddle,
   LiveIncident,
+  Need,
   Overview,
+  ParentInput,
   ParentStatus,
+  PracticeState,
   Rule,
+  Skill,
   SpokenLine,
   TimelineEvent,
 } from '../../../backend/src/dashboard/types.js';
