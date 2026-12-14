@@ -22,6 +22,7 @@
     "webhook:paid": "tsx --env-file=.env.paid scripts/set-webhook.ts",
     "call:paid": "tsx --env-file=.env.paid scripts/call-me.ts",
     "plan": "tsx --env-file=.env.paid scripts/plan.ts",
+    "demo": "tsx --env-file-if-exists=.env.paid scripts/demo.ts",
     "chat": "tsx --env-file-if-exists=.env.paid scripts/chat.ts",
     "simulate": "tsx --env-file-if-exists=.env.paid scripts/simulate-call.ts"
   },
