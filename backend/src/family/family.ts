@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 
-// Phone numbers are private, so the real file (data/family.json) is never
-// committed. Copy family.example.json to create it.
+// The parent and everyone who helps them. These details are private, so the
+// real file (data/family.json) is never committed. The family fills it in on
+// the web page (see familyStore.ts).
 
 const Phone = z.union([z.literal(''), z.string().regex(/^\+[1-9]\d{7,14}$/, 'use +country format, e.g. +919876543210')]);
 const TimeZone = z.string().refine((zone) => {
@@ -14,26 +15,46 @@ const TimeZone = z.string().refine((zone) => {
   }
 }, 'unknown time zone');
 
-const ContactSchema = z.object({
+const required = (message: string) => z.string().trim().min(1, message).max(80, 'That is too long.');
+const optional = z.string().trim().max(300, 'That is too long.').default('');
+const Language = z.enum(['hi', 'en']);
+
+/** What a helper is good for. */
+export const SKILLS = ['health', 'money', 'urgent', 'rides', 'errands'] as const;
+export type Skill = (typeof SKILLS)[number];
+
+export const ContactSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
-  name: z.string().min(1),
-  relation: z.string().min(1),
-  city: z.string().min(1),
+  name: required('Add their name.'),
+  relation: required('Say who they are, e.g. daughter or neighbour.'),
+  city: required('Say where they live.'),
   timeZone: TimeZone,
   phone: Phone,
+  language: Language.default('en'),
+  skills: z.array(z.enum(SKILLS)).default([]),
 });
 
-const FamilySchema = z.object({
-  parent: z.object({
-    name: z.string().min(1),
-    /** How the AI addresses the parent, e.g. "Ramesh-ji". */
-    address: z.string().min(1),
-    city: z.string().min(1),
-    timeZone: TimeZone,
-    phone: Phone,
-  }),
-  contacts: z.array(ContactSchema).min(1),
+export const ParentSchema = z.object({
+  name: required("Add your parent's name."),
+  /** How the AI addresses the parent, e.g. "Ramesh-ji". */
+  address: required('Say what Huddle should call them, e.g. Ramesh-ji.'),
+  city: required('Say which city they live in.'),
+  timeZone: TimeZone,
+  phone: Phone,
+  /** The language a call starts in. */
+  language: Language.default('hi'),
+  /** Street address, for sending someone there. */
+  home: optional,
+  spareKey: optional,
+  medicines: z
+    .array(z.object({ name: required('Every medicine needs a name.'), usedFor: z.string().trim().max(80, 'That is too long.') }))
+    .max(30, 'That is too many medicines.')
+    .default([]),
+  pharmacy: optional,
+  payment: optional,
 });
+
+export const FamilySchema = z.object({ parent: ParentSchema, contacts: z.array(ContactSchema) });
 
 export type Contact = z.infer<typeof ContactSchema>;
 export type Family = z.infer<typeof FamilySchema>;
@@ -47,8 +68,29 @@ export function loadFamily(path = 'data/family.json'): Family {
   return parsed.data;
 }
 
+/** Before the family has filled anything in. An empty name means "not set up yet". */
+export function emptyFamily(): Family {
+  return {
+    parent: {
+      name: '',
+      address: '',
+      city: '',
+      timeZone: 'Asia/Kolkata',
+      phone: '',
+      language: 'hi',
+      home: '',
+      spareKey: '',
+      medicines: [],
+      pharmacy: '',
+      payment: '',
+    },
+    contacts: [],
+  };
+}
+
 /** Setup problems worth showing at startup. */
 export function familyWarnings(family: Family): string[] {
+  if (!family.parent.name) return ['Nobody is set up yet. Open the family page to add your parent.'];
   const people = [{ name: `${family.parent.address} (parent)`, phone: family.parent.phone }, ...family.contacts];
   const warnings = people.filter((p) => !p.phone).map((p) => `${p.name} has no phone number, so Huddle can't call them.`);
   const seen = new Map<string, string>();
@@ -69,7 +111,7 @@ export function findContact(family: Family, idOrName: string): Contact | undefin
   );
 }
 
-function normalise(text: string): string {
+export function normalise(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '').replace(/ji$/, '');
 }
 

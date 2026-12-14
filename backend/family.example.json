@@ -4,7 +4,16 @@
     "address": "Ramesh-ji",
     "city": "Vadodara",
     "timeZone": "Asia/Kolkata",
-    "phone": ""
+    "phone": "",
+    "language": "hi",
+    "home": "Flat 302, Shanti Apartments, Alkapuri, Vadodara",
+    "spareKey": "With the watchman",
+    "medicines": [
+      { "name": "Telma 40", "usedFor": "BP" },
+      { "name": "Glycomet 500", "usedFor": "sugar" }
+    ],
+    "pharmacy": "Apollo Pharmacy, Alkapuri",
+    "payment": "Raju pays, Rahul pays him back"
   },
   "contacts": [
     {
@@ -13,7 +22,9 @@
       "relation": "daughter",
       "city": "Ahmedabad",
       "timeZone": "Asia/Kolkata",
-      "phone": ""
+      "phone": "",
+      "language": "en",
+      "skills": ["health"]
     },
     {
       "id": "rahul",
@@ -21,7 +32,9 @@
       "relation": "son",
       "city": "San Jose, California",
       "timeZone": "America/Los_Angeles",
-      "phone": ""
+      "phone": "",
+      "language": "en",
+      "skills": ["money"]
     },
     {
       "id": "mehta",
@@ -29,7 +42,19 @@
       "relation": "neighbour",
       "city": "Vadodara, next door",
       "timeZone": "Asia/Kolkata",
-      "phone": ""
+      "phone": "",
+      "language": "hi",
+      "skills": ["urgent"]
+    },
+    {
+      "id": "raju",
+      "name": "Raju",
+      "relation": "driver",
+      "city": "Vadodara",
+      "timeZone": "Asia/Kolkata",
+      "phone": "",
+      "language": "hi",
+      "skills": ["rides", "errands"]
     }
   ]
 }
