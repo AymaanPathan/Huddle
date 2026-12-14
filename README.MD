@@ -18,13 +18,12 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 
 ## Run the backend locally
 
-You need Node.js 22.13 or newer, a paid (upgraded) Twilio account with a phone number, an API key for one AI ([Groq](https://console.groq.com/keys), NVIDIA or Claude), and [ngrok](https://ngrok.com/download).
+You need Node.js 22.13 or newer, a paid (upgraded) Twilio account with a phone number, an API key for at least one AI ([NVIDIA](https://build.nvidia.com), [Groq](https://console.groq.com/keys) or Claude), and [ngrok](https://ngrok.com/download).
 
 ```bash
 cd backend
 npm install
-cp .env.example .env.paid                        # then fill in your Twilio and AI keys
-mkdir data && cp family.example.json data/family.json   # then fill in the family's phone numbers
+cp .env.example .env.paid      # then fill in your Twilio and AI keys
 ```
 
 1. Start a tunnel in one terminal and copy the `https://…ngrok-free.app` URL:
@@ -44,8 +43,20 @@ mkdir data && cp family.example.json data/family.json   # then fill in the famil
    ```bash
    cd ../frontend && npm install && npm run build
    ```
-   Open the link, write what should happen in plain English, check the drawing and save it. (`npm run plan` does the same in the terminal.)
+   Open the link. The **Circle** page asks for the parent first, then for everyone who can help: phone, language, city and what each is good at.
+   On **Workflows**, write what should happen in plain English, check the drawing and save it.
 6. Call your Twilio number from the parent's phone. The call is rejected (so it's free) and Huddle calls back within a few seconds.
+
+### Test without spending Twilio credit
+
+1. `npm run demo`, then open http://localhost:3100. The family and the phone are pretend, the AI is real. Choose **Call Huddle**, type as the parent, and press 1 for the helpers.
+2. For real calls without texts, set `SEND_SMS=false` in `.env.paid`. The family page still shows each text.
+3. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
+
+### Choosing the AI
+
+`AI_PROVIDER` is a list, tried in order. With `nemotron-lightning,groq`, Groq answers when NVIDIA fails or says nothing for 6 seconds, and NVIDIA is left alone for 2 minutes.
+Each AI has its own file in `backend/src/ai/providers/`: `nemotron-lightning`, `nemotron-bolt`, `glm-flash`, `groq` and `claude`.
 
 ### Useful scripts
 
@@ -53,7 +64,7 @@ mkdir data && cp family.example.json data/family.json   # then fill in the famil
 |---|---|
 | `npm run dev:paid` | Start the server with auto-reload (TypeScript via tsx) |
 | `npm run plan` | Write or change the care plan in plain English |
-| `npm run demo` | Open the family page with a pretend family and play an emergency (no calls, no cost) |
+| `npm run demo` | Open the family page with a pretend family and a pretend phone (no Twilio cost) |
 | `npm run chat` | Talk to the phone AI by typing (no phone call, no Twilio cost) |
 | `npm run simulate` | Pretend to be Twilio and drive a full call through the local server |
 | `npm run call:paid -- +91…` | Have Twilio call your phone |
@@ -70,12 +81,16 @@ mkdir data && cp family.example.json data/family.json   # then fill in the famil
 4. The helper and the parent are joined in a Twilio Conference. If the helper leaves first, the AI comes back.
 5. If nobody answers, everyone is texted and the parent is told what to do.
 
-The AI only understands the situation. Who gets called, and when, is decided by ordinary tested code in `backend/src/care/`.
+### Everyday needs
+
+"BP ki dawai khatam ho gayi" becomes a saved huddle: what is needed, how urgent it is and who to ask. The best person gets one SMS with the medicine's name, the pharmacy, the address and who pays. Who is asked first comes from the family's workflow, then skills, then who lives nearby; anyone asleep comes last. It stays on the family page until someone marks it done.
+
+The AI only understands the situation. What the parent is told about calls, texts and 112 is fixed wording. Who gets called, and when, is decided by ordinary tested code in `backend/src/care/`.
 
 ## Built with
 
 - Twilio Programmable Voice and **ConversationRelay** (real-time speech-to-text and text-to-speech over WebSocket), with Deepgram transcription and ElevenLabs voices
-- A switchable AI for the conversation: Groq, NVIDIA or Claude (set `AI_PROVIDER`), streamed token by token so speech starts quickly
+- A switchable AI for the conversation: NVIDIA Nemotron and GLM, Groq or Claude (set `AI_PROVIDER`), with a backup if one fails, streamed token by token so speech starts quickly
 - Twilio **Conference**, `<Gather>` and **SMS** for reaching and connecting the family
 - Node.js, Express, SQLite, TypeScript, ESLint
 - React, React Flow and Motion for the family page, with live updates over server-sent events
