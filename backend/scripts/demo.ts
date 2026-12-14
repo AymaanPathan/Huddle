@@ -2,17 +2,20 @@
 // called or texted, and nothing is saved. Only this computer can open it.
 //
 // Usage: npm run demo, then open http://localhost:3100
-// Press "Play an emergency" on the page to watch one happen.
+// - "Call Huddle" on the page lets you talk as the parent, and press 1 for the
+//   helpers. The AI is the real one (its key comes from .env.paid).
+// - "Play an emergency" acts one out by itself.
 
-import type { Contact, Family } from '../src/family/family.js';
+import type { Family } from '../src/family/family.js';
 import { loadFamily } from '../src/family/family.js';
-import type { Phone } from '../src/care/engine.js';
+import { FamilyStore } from '../src/family/familyStore.js';
 
 process.env.PUBLIC_URL = 'http://localhost:3100';
 process.env.TWILIO_ACCOUNT_SID = 'ACdemo';
 process.env.TWILIO_AUTH_TOKEN = 'demo';
 process.env.TWILIO_PHONE_NUMBER = '+15005550006';
 const { createApp } = await import('../src/app.js');
+const { Practice } = await import('../src/practice.js');
 const { createProvider } = await import('../src/ai/providers/index.js');
 const { openDatabase } = await import('../src/db.js');
 const { defaultPlan } = await import('../src/care/plan.js');
@@ -25,30 +28,17 @@ const family: Family = {
 };
 const wait = (seconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
-class PretendPhone implements Phone {
-  readonly calls = new Map<string, string>();
-  incidentId = '';
-  ringContact(incidentId: string, contact: Contact): Promise<string> {
-    this.incidentId = incidentId;
-    this.calls.set(contact.id, `CA-${contact.id}`);
-    return Promise.resolve(`CA-${contact.id}`);
-  }
-  callParent = (): Promise<string> => Promise.resolve('CA-parent');
-  callParentIntoConference = (): Promise<void> => Promise.resolve();
-  sayAndHangUp = (): Promise<void> => Promise.resolve();
-  hangUp = (): Promise<void> => Promise.resolve();
-  sms = (): Promise<void> => Promise.resolve();
-}
-
-const phone = new PretendPhone();
+const provider = createProvider();
+const phone = new Practice(family, provider);
 const db = openDatabase(':memory:');
 const { server, engine, plans, timeline } = createApp({
-  family,
+  familyStore: new FamilyStore(family, null),
   db,
   phone,
-  provider: createProvider(),
-  planner: createProvider(undefined, 'high'),
+  provider,
+  planner: createProvider(undefined, 'medium'),
   accessKey: null,
+  practice: phone,
   playDemo: () => {
     void playEmergency();
   },
@@ -91,7 +81,7 @@ addEvent(139, 'call', 'The call with Ramesh-ji ended');
 
 let playing = false;
 async function playEmergency(): Promise<void> {
-  if (playing) return;
+  if (playing || phone.state().onCall || engine.live()) return;
   playing = true;
   const callSid = `CA-demo-${String(Date.now())}`;
   const say = (text: string): void => {
@@ -116,8 +106,11 @@ async function playEmergency(): Promise<void> {
   await wait(1);
   engine.report(callSid, {
     category: 'emergency_fall',
-    urgency: 'critical',
+    urgency: 'urgent',
     summary: 'Ramesh-ji fell in the bathroom. He is awake and talking but cannot get up.',
+    summary_hindi: 'Ramesh-ji bathroom में गिर गए हैं। वे होश में हैं, पर उठ नहीं पा रहे।',
+    item: null,
+    due: null,
     parent_state: 'awake, in the bathroom',
     person_requested: null,
     language: 'hi',
@@ -131,14 +124,11 @@ async function playEmergency(): Promise<void> {
   timeline.said(callSid, 'parent', 'नहीं, खून नहीं है।');
   await wait(2);
 
-  const helper = phone.calls.has('priya') ? 'priya' : ([...phone.calls.keys()][0] ?? 'rahul');
-  const { incidentId } = phone;
-  engine.claim(incidentId, helper);
-  await wait(5);
-  engine.join(incidentId);
-  await wait(14);
-  engine.contactCallEnded(incidentId, helper, `CA-${helper}`, 'completed');
-  phone.calls.clear();
+  const ringing = phone.state().calls.map((c) => c.contactId);
+  const helper = ringing.includes('priya') ? 'priya' : (ringing[0] ?? 'rahul');
+  phone.press1(helper);
+  await wait(18);
+  phone.hangUpHelper(helper);
   playing = false;
 }
 

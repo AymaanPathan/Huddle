@@ -2,7 +2,7 @@
 // Only needs the API key of the AI you use. Nobody is ever called.
 //
 // Usage: npm run chat             (uses AI_PROVIDER from .env.paid)
-//        npm run chat -- nvidia   (try another one: groq, nvidia, claude)
+//        npm run chat -- nemotron-bolt   (try another one: groq, nemotron-lightning, nemotron-bolt, glm-flash, claude)
 // Type as if you were Dad on the phone, e.g. "bathroom mein gir gaya hoon".
 // Type /quit to exit.
 
@@ -20,12 +20,13 @@ const provider = createProvider(process.argv[2]);
 const agent = new CallAgent({
   callSid: 'text-chat',
   family,
+  isParent: true,
   greeting,
   provider,
   onSituation: (s) => {
     console.log(`\n  ↳ [report_situation] ${s.category} (${s.urgency}): ${s.summary}`);
     console.log(`    state: ${s.parent_state}${s.person_requested ? ` · wants: ${s.person_requested}` : ''}`);
-    return 'Recorded. This is a text test, so nobody is being called.';
+    return { note: 'Recorded. This is a text test, so nobody is being called.' };
   },
   onSwitchLanguage: (language) => {
     console.log(`\n  ↳ [switch_language] ${language}`);
