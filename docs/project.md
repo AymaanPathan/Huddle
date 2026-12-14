@@ -1,325 +1,473 @@
-# Phone Care Assistant: Product Overview and Workflows
+# Huddle: Product Overview
 
-December 9, 2026 · @aymaan
+December 14, 2026 · @aymaan
 
-## What it is
+> **Dad makes one call. The right family member handles it.**
+> 
 
-A phone number for parents who live alone, and a care plan for the family that lives far away.
+## What Huddle is
 
-The parent calls one number and talks normally, in Hindi, English or a mix. No app, no smartphone needed. It works on a keypad phone or a landline.
+Huddle is a hands-free dispatcher for families. It gives an older parent one phone number for anything they need, and an AI that turns each need into a small team effort: it picks the right family member or helper, briefs them, and follows up until the job is done.
 
-The family uses a web dashboard to write the care plan in plain words and see everything that happens.
+The parent never uses an app. They just call, or give a missed call, and speak in Hindi, English or a mix. It works on a keypad phone or a landline.
 
-## Who it is for
+## The problem
 
-- **The parent:** an older person living alone who can make a phone call but can't use apps.
-- **The family:** children and relatives who live in another city or country and worry about what happens if something goes wrong.
+Millions of parents in India live alone while their children live in other cities or countries. When the parent needs something, big or small, they don't know who to call, the right person may be asleep in another time zone, and nobody knows whether it got done. Families coordinate through scattered calls and WhatsApp messages, and emergencies turn into panic.
 
-## How it works
+## Who uses it
 
-There are three parts:
+| User | What they do | How |
+| --- | --- | --- |
+| **The parent** (Ramesh-ji, 74, Vadodara) | Asks for what they need | Phone call or missed call |
+| **The organiser** (Rahul, son, California) | Sets everything up once, stays informed | Web app, or by calling the same number |
+| **The helpers** (Priya, Mehta-ji, Raju) | Take on tasks | Phone calls, press 1, SMS |
 
-1. **Phone AI:** talks with the parent and understands what they need.
-2. **Care plan engine:** decides who to call, in what order, and what to do if nobody answers.
-3. **Family dashboard:** where the family writes the plan and watches what happens live.
+## The 4 parts
 
-The family writes the plan once. The phone call runs the plan whenever it's needed.
+**1. The Circle: everyone who helps, and what they're good for**
+
+| Person | Where | Helps with |
+| --- | --- | --- |
+| Priya (daughter) | Ahmedabad | Health, doctors, decisions |
+| Rahul (son) | California | Money, bills, online things |
+| Mehta-ji (neighbour) | Next door | Anything urgent and in person |
+| Raju (driver) | Vadodara | Rides, pickups, errands |
+
+**2. The Line: one number for everyone**
+
+The parent calls it to ask for help. Helpers call it to report back. Family members call it to hear the latest status or change the plan. Huddle recognises each person by their number.
+
+**3. Huddles: every need becomes one**
+
+Each request (or missed check-in) opens a huddle: a small task with a type, an urgency, the person handling it, a status and a history.
+
+**4. The Playbook: the family's rules, in plain words**
+
+> "Anything urgent, ring Mehta-ji and Priya together. Money things to Rahul, but not between 11 PM and 7 AM California time. Rides and pickups to Raju. Call Papa every morning at 9."
+> 
+
+The family types it in the web app or says it on a call. Huddle turns it into clear steps and saves them only after the family confirms. Papa's profile (address, medicines, usual pharmacy, prescription photos) lives here too, so he never has to explain details.
+
+## How every huddle works
+
+1. **The parent says what they need**, by calling or with a missed call (Huddle calls back, so the parent pays nothing).
+2. **Huddle understands it**: what kind of need, which details from the profile, and how urgent.
+3. **Huddle picks the right people** from the Playbook, checking time zones and who is nearby.
+4. **The first to accept takes it on.** They hear a short briefing made for them. Everyone else is told who has it.
+5. **Huddle follows up until it's done**, then tells the parent and the family, and records it on the board.
+
+## Urgency decides how people are reached
+
+| Urgency | Example | How Huddle reaches people |
+| --- | --- | --- |
+| 🔴 Urgent | "Gir gaya hoon" (I've fallen) | Rings everyone suitable at once. First to press 1 takes charge |
+| 🟡 Today | "Dawai khatam ho gayi" (my medicine has run out) | Calls people one by one until someone accepts |
+| 🟢 Whenever | "Bijli ka bill bharna hai" (the electricity bill needs paying) | SMS to the right person, who accepts by replying |
 
 ## What makes it different
 
-1. **First to answer takes charge.** In an emergency, it rings several family members at once. The first person to press 1 handles it. Everyone else gets an SMS saying who is with Dad.
-2. **A short briefing before connecting.** The person who answers hears what happened before they're joined to the call: "Your father fell in the kitchen two minutes ago. He's awake and talking. Connecting you."
-3. **Knows everyone's time zone.** It won't wake up the son in California at 3 AM first if someone nearby is awake.
-4. **Hindi and Hinglish on any phone.** The parent speaks naturally. No menus, no English required.
-5. **Silence counts as a warning.** If the daily check-in call isn't answered, the emergency plan starts on its own, because someone who has fallen may not reach the phone.
-
-## Example workflows
-
-Each workflow starts with what the family types in plain words. The system turns it into steps, shows them for confirmation, and saves them.
-
-### 1. Dad falls
-
-**The family types:** "If Dad says he's fallen or is hurt, call me, my brother and the neighbour Sharma-ji at the same time. Whoever answers first handles it. Text the others."
-
-**What happens:**
-
-1. Dad calls and says "मैं गिर गया, उठ नहीं पा रहा."
-2. The AI keeps him calm: "I'm getting help now. Stay where you are."
-3. Three phones ring at once.
-4. Priya presses 1 first. She hears the briefing and is connected to Dad.
-5. Rahul and Sharma-ji get an SMS: "Priya is with Dad now."
-6. The dashboard shows every step with the time.
-
-### 2. Night-time emergency, family abroad
-
-**The family types:** "If it's night in the US, call Sharma-ji first, then Priya in Bangalore. Only call Rahul if neither answers."
-
-**What happens:**
-
-1. Dad calls for help at 2 PM in Pune. It's 12:30 AM in California.
-2. The system skips Rahul for now and calls Sharma-ji.
-3. Sharma-ji doesn't answer in 30 seconds, so it calls Priya.
-4. Priya answers, hears the briefing and connects.
-5. Rahul gets an SMS he'll see when he wakes up.
-
-### 3. Missed daily check-in
-
-**The family types:** "Call Dad every morning at 9. If he doesn't pick up twice, treat it like an emergency."
-
-**What happens:**
-
-1. At 9:00 the AI calls: "Good morning! How are you feeling today?"
-2. No answer. It tries again at 9:10.
-3. Still no answer. The emergency plan from workflow 1 starts.
-4. The briefing says: "Your father didn't answer his morning check-in twice. Please check on him."
-
-### 4. Says he feels very unwell
-
-**The family types:** "If Dad mentions chest pain, breathing trouble or feels very sick, tell him to call 112 and alert all of us right away."
-
-**What happens:**
-
-1. Dad says "सीने में दर्द हो रहा है."
-2. The AI tells him clearly: "Please call 112 now for an ambulance. I'm also telling your family."
-3. All family members get a call and an SMS at the same time.
-4. The dashboard marks it as urgent.
-
-### 5. Medicine reminder
-
-**The family types:** "Remind Mom about her BP tablet at 8 PM. If she doesn't confirm after 3 tries, text me."
-
-**What happens:**
-
-1. At 8 PM the AI calls: "It's time for your BP tablet. Have you taken it?"
-2. Mom says "हाँ, ले ली." The dashboard records it.
-3. If she doesn't answer after 3 tries, Priya gets a text.
-
-### 6. Wants to talk to someone
-
-**The family types:** "If Dad asks for me and I don't pick up, text me to call him back."
-
-**What happens:**
-
-1. Dad says "Rahul से बात करनी है."
-2. The AI calls Rahul and connects them.
-3. If Rahul doesn't answer, he gets an SMS: "Dad wants to talk to you. Please call him back."
-4. The AI tells Dad: "Rahul is busy right now. I've asked him to call you back."
-
-### 7. Just home from hospital
-
-**The family types:** "Dad just came home from hospital. For the next 14 days, check on him twice a day, at 9 AM and 7 PM. Text me a short update after each call."
-
-**What happens:**
-
-1. The AI calls twice a day and asks simple questions: "How are you feeling? Did you eat? Any pain?"
-2. After each call Priya gets a one-line update: "Dad says he's fine, ate lunch, mild knee pain."
-3. A missed call or a worrying answer starts the emergency plan.
-4. After 14 days the extra check-ins stop on their own.
-
-## Rules every workflow follows
-
-1. **Nothing is saved without confirmation.** The family always sees the steps before they're saved.
-2. **It keeps trying.** It moves down the list until someone answers or the list ends, and it tells the family if nobody was reached.
-3. **The parent is never left in silence.** The AI keeps talking to them while help is arranged.
-4. **Everything is recorded.** Every call, answer and SMS shows up on the dashboard with the time.
-5. **It does not replace emergency services.** For serious medical emergencies, it always tells the parent to call 112.
-
-## One line to remember
-
-**A phone number for parents who live alone, and a care plan for the family that lives far away.**
-
-Here's one complete example, from setup to the end of an emergency.
-
-### The family
-
-- **Ramesh-ji, 74:** lives alone in Vadodara, has an old keypad phone, speaks Gujarati-Hindi.
-- **Rahul, his son:** lives in California.
-- **Priya, his daughter:** lives in Ahmedabad, about 2 hours away.
-- **Mehta-ji, the neighbour:** lives next door.
-
-### Part 1: Setup (Rahul does this once, 5 minutes)
-
-Rahul opens the dashboard on his laptop and adds his father's phone number and the three contacts. Then he types:
-
-> "If Papa falls or needs help, call Priya and Mehta-ji together. Whoever answers first handles it. Don't call me if it's night in California, just text me. Call Papa every morning at 9."
-> 
-
-The system turns this into steps and shows them:
-
-> ✅ **Emergency:** ring Priya and Mehta-ji at the same time
-> 
-> 
-> ✅ **First to press 1** takes charge
-> 
-> ✅ **Others** get an SMS
-> 
-> ✅ **Rahul:** call if it's daytime in California, text if it's night
-> 
-> ✅ **Daily check-in:** 9:00 AM. If he doesn't answer twice, start the emergency plan
-> 
-
-Rahul clicks **Confirm**. The care plan is saved.
-
-**Behind the scenes:** the AI model turned his sentence into a structured plan and saved it in the database.
-
-### Part 2: The emergency (a Tuesday, 3:40 PM in Vadodara)
-
-**3:40:00 PM** Ramesh-ji slips in the bathroom. He can reach his phone, so he gives a missed call to the saved number.
-
-> *Behind the scenes:* Twilio receives the call. Your code rejects it without answering, so he isn't charged, and notes his number.
-> 
-
-**3:40:05** His phone rings. He answers.
-
-> **AI:** "Namaste Ramesh-ji, main aapki madad ke liye hoon. Bataiye kya hua?"
-> 
-> 
-> **Ramesh-ji:** "Bathroom mein gir gaya hoon… uth nahi pa raha."
-> 
-> **AI:** "Main abhi Priya ji aur Mehta ji ko bula rahi hoon. Aap hilna mat, main aapke saath hoon."
-> 
-
-> *Behind the scenes:* speech to text turns his words into text, the AI model decides "fall = emergency", and text to speech speaks the reply in Hindi.
-> 
-
-**3:40:15** The system checks the care plan: it's 2:10 AM in California, so it texts Rahul instead of calling. **Priya's and Mehta-ji's phones ring at the same time.**
-
-**3:40:25** Priya answers and hears:
-
-> "Ramesh-ji ke liye emergency hai. Press 1 to take charge."
-> 
-
-She presses 1. Mehta-ji's phone stops ringing.
-
-**3:40:28** Priya hears the briefing:
-
-> "Aapke papa bathroom mein gir gaye hain, 1 minute pehle. Woh hosh mein hain aur baat kar rahe hain. Connecting you now."
-> 
-
-**3:40:35** Priya and her father are on the same call.
-
-> **Priya:** "Papa, main hoon. Mehta uncle aa rahe hain."
-> 
-
-**3:40:36** Two SMS messages go out:
-
-> To **Mehta-ji:** "Priya is handling Ramesh-ji's emergency. Please go check on him, he's in the bathroom."
-> 
-> 
-> To **Rahul:** "Papa fell at 3:40 PM IST. Priya is with him on the phone. Mehta-ji notified."
-> 
-
-**3:44** Mehta-ji reaches the flat and helps Ramesh-ji up.
-
-### Part 3: What Rahul sees when he wakes up
-
-The dashboard shows every step with the time:
-
-| Time | What happened |
+1. **One AI, several live calls at once.** Most voice agents talk to one caller. Huddle talks to the parent, the helper and the family at the same time, each in their own role and language, all sharing one live situation.
+2. **First to accept takes charge.** Works for every request, not just emergencies, so needs are never dropped and people never duplicate work.
+3. **A different briefing for each person.** The neighbour hears the flat number and where the spare key is. The daughter hears how her father is doing.
+4. **It closes the loop.** Huddle checks the job is actually done ("Is Papa okay now?", "Did you deliver the medicine?") and escalates if not.
+5. **Hindi for the parent, English for the family.** Everyone hears their own language.
+6. **The missed-call habit.** Parents already know how to give a missed call. Huddle calls back, so the parent is never charged.
+7. **Silence counts.** If the parent misses the morning check-in twice, Huddle opens an urgent huddle by itself.
+
+## Example 1: medicine has run out 🟡
+
+1. **Papa gives a missed call.** Huddle calls back. Papa: "BP ki dawai khatam ho gayi hai." Huddle: "Theek hai, kisi ko bolti hoon. Ho jaane par bataungi."
+2. **Huddle understands:** medicine pickup, Telma 40 (from his profile), due today.
+3. **Playbook:** pickups go to Mehta-ji first, then Raju.
+4. **Mehta-ji doesn't answer, so Huddle calls Raju:** "Ramesh-ji needs his BP medicine today. Press 1 for yes." Raju presses 1.
+5. **Raju gets the details by SMS:** medicine, pharmacy, address, prescription link, payment note.
+6. **Raju reports back** by replying DONE or calling Huddle ("dawai de di"). If he forgets, Huddle calls him to check.
+7. **Huddle closes the loop:** calls Papa ("Raju aapki dawai le aaye hain"), marks it done on the board, and tells Rahul he owes Raju ₹180.
+
+**If something goes wrong:** Raju says no, so Huddle tries the next helper. Nobody accepts in 30 minutes, so Huddle calls Rahul to decide. The medicine isn't in the profile, so Huddle asks Papa which one.
+
+## Example 2: an emergency 🔴
+
+1. **Papa:** "Gir gaya hoon, uth nahi pa raha." Huddle stays on the line with him: "Main abhi Mehta-ji aur Priya ko bula rahi hoon. Hilna mat."
+2. **It's 2 AM in California**, so Rahul gets a text instead of a call. Priya's and Mehta-ji's phones ring at the same time.
+3. **Priya presses 1 first.** She hears: "Your father fell 1 minute ago. He's awake and talking. Connecting you." She's now on the call with Papa.
+4. **Mehta-ji gets his own task** on a separate call: "Priya is with Ramesh-ji on the phone. Please go to Flat 302. The spare key is with the watchman."
+5. **Mehta-ji calls Huddle from the door:** "I'm with him." Huddle whispers to Priya: "Mehta-ji is with your father now."
+6. **Huddle checks it's resolved:** "Is your father okay now? Press 1 if it's handled."
+7. **Everyone gets the summary:** "Fell at 3:40, Mehta-ji helped him up at 3:44, no injury, resting."
+
+For chest pain or breathing trouble, Huddle always tells Papa to call 112 first, then alerts the family.
+
+## Other situations, same product
+
+| Situation | What Huddle does |
 | --- | --- |
-| 3:40:00 | Missed call from Papa |
-| 3:40:05 | AI called back, Papa said he'd fallen |
-| 3:40:15 | Rang Priya and Mehta-ji. Texted Rahul (night in California) |
-| 3:40:25 | Priya pressed 1 and took charge |
-| 3:40:35 | Priya connected to Papa |
-| 3:40:36 | SMS sent to Mehta-ji and Rahul |
+| 💸 Bill to pay | SMS to Rahul, who replies YES and pays. Huddle tells Papa it's done |
+| 🚗 Doctor visit | Asks Priya and Raju, Raju accepts, both get reminders the day before |
+| 🛡️ Scam call | "Papa, OTP kisi ko mat dena", then alerts Rahul immediately |
+| 💬 Feeling lonely | Talks with Papa, then asks the family who can call him this evening |
+| 🔇 Missed check-in | Opens an urgent huddle by itself |
 
-Rahul calls Priya in the morning, and he already knows everything.
+## What the family sees
 
-### The bonus case: what if he couldn't reach the phone?
+**The live board** in the web app:
 
-Say he fell at night and couldn't reach the phone at all.
+|  | Huddle | Handled by | Status |
+| --- | --- | --- | --- |
+| 🔴 | Papa fell | Priya + Mehta-ji | ✅ Resolved 4:00 PM |
+| 🟡 | BP medicine | Raju | ✅ Delivered 11:38 AM |
+| 🟡 | Doctor Thursday | Raju | 📅 Reminder set |
+| 🟢 | Electricity bill | Rahul | ⏳ Waiting |
 
-- **9:00 AM:** the daily check-in call. No answer.
-- **9:10 AM:** a retry. No answer.
-- **9:10:30:** the emergency plan starts on its own. Priya and Mehta-ji are called, and the briefing says: *"Ramesh-ji didn't answer his morning check-in twice. Please check on him."*
+**Or just a call.** Rahul calls the same number when he wakes up: "Papa fell yesterday at 3:40 but he's fine. Mehta-ji helped him up. One thing is waiting for you: the electricity bill."
 
-He gets help even though he never asked for it.
+**Changing the plan by voice.** Rahul: "I'm travelling next week. Send money things to Priya." Huddle: "Got it, Monday to Sunday money requests go to Priya. Save it?"
 
-### The whole product in one picture
+## How Twilio powers it
 
-**Rahul writes the plan once** → **Papa gives a missed call or misses a check-in** → **the AI understands** → **the right people are called at the same time** → **the first to answer takes charge, hears the briefing and connects** → **everyone else is told** → **everything is recorded on the dashboard.**
+| Twilio service | What it does in Huddle |
+| --- | --- |
+| Phone Numbers | The one Huddle number for the whole family |
+| Programmable Voice | Answers calls, rejects missed calls, calls Papa back, calls helpers |
+| Conversation Relay | Every AI conversation, in Hindi and English, with interruptions handled |
+| Gather | "Press 1 to take it on" |
+| Call status updates | Ringing, answered, no answer, which feed the live board |
+| Answering Machine Detection | Voicemail can never accept a task |
+| Conference | Joins Papa and a helper, and whispers updates to one person |
+| Programmable Messaging (SMS) | Task details, updates, summaries, and "DONE" replies |
 
-It took **35 seconds** from the missed call to Priya talking to her father, and Ramesh-ji never had to touch a smartphone.
+Twilio handles the phones, the Huddle server makes the decisions, and the AI model understands requests and writes replies.
 
-Every workflow is built from **three parts**: **when** it starts, **what to check**, and **what to do**. A family can combine them however they like, just by typing.
+## Safety rules
 
-### The 3 building blocks
+1. **Nothing in the Playbook is saved without confirmation.**
+2. **No huddle is dropped.** If nobody accepts, it escalates until someone does, and tells the organiser.
+3. **The parent is never left in silence** during an emergency.
+4. **The emergency still works if the AI fails.** Keywords like "gir gaya", "help" or "bachao" open an urgent huddle on their own.
+5. **It does not replace emergency services.** For serious medical symptoms it always says to call 112.
+6. **Hard limits** on call length, retries and test calls protect against runaway costs.
 
-**1. When (the trigger)**
+## What we build for the hackathon
 
-- Dad says something ("I've fallen", "I feel sick", "call Priya")
-- Dad gives a missed call
-- A set time arrives (9 AM check-in, 8 PM medicine)
-- Dad doesn't answer a scheduled call
-- Nobody answered an emergency call
+1. The emergency flow: everyone at once, first to press 1, briefing, connect
+2. Hindi for Papa, English for the family
+3. Missed check-in opens an urgent huddle
+4. Judge mode: the judge's own phone becomes the helper
+5. The medicine flow: one by one, SMS details, report back, call Papa
+6. A separate briefing for the neighbour and the "is it resolved?" follow-up
+7. The missed-call callback
+8. Playbook from plain words, and the live board
 
-**2. Check (the condition)**
+The other situations appear on the board as examples.
 
-- What time is it where each person lives? (day or night)
-- Is it a weekday or the weekend?
-- Who answered and who didn't?
-- How many tries so far?
-- How serious does it sound? (fall, pain, just lonely)
+## One line
 
-**3. Do (the action)**
+**Huddle: Dad makes one call. The right family member handles it.**
 
-- Call one person, or several at once
-- Call people one after another
-- Play a briefing and connect them to Dad
-- Send an SMS
-- Tell Dad to call 112
-- Call Dad back later
-- Record it on the dashboard
+---
 
-### Types of workflows families can create
+# Detailed walkthroughs
 
-**1. Emergency**
+Huddle has **3 types of users**. Here's what each one sees and does, step by step.
 
-> "If Dad falls, call Priya and Mehta-ji together. First to answer handles it."
+- 👨‍💼 **Rahul**, the family organiser, who sets it up
+- 👴 **Papa (Ramesh-ji)**, the parent, who just makes calls
+- 🙋 **Helpers** (Priya, Mehta-ji, Raju), who get asked to help
+
+## 👨‍💼 Rahul's view: setting up (once, about 10 minutes)
+
+**Step 1: Sign up on the web app**
+
+Rahul opens huddle.app, signs up, and clicks **"Add a parent."**
+
+**Step 2: Add Papa**
+
+> Name: Ramesh Patel
+> 
+> 
+> Phone: +91 98xxx xxxxx
+> 
+> Language: Hindi
+> 
+> City: Vadodara
 > 
 
-**2. Time-zone aware**
+**Step 3: Build the Circle**
 
-> "Don't call Rahul between 11 PM and 7 AM California time. Text him instead."
+He adds the helpers, and what each one handles:
+
+> 👩 **Priya**: daughter, Ahmedabad → health, doctors
+> 
+> 
+> 👨 **Rahul**: son, California → money, bills
+> 
+> 🧓 **Mehta-ji**: neighbour, next door → urgent, in person
+> 
+> 🚗 **Raju**: driver, Vadodara → rides, pickups
 > 
 
-**3. Daily check-in**
+Each helper gets an SMS: *"Rahul added you to Papa's Huddle. Reply YES to join."*
 
-> "Call Mom at 9 AM every day. If she doesn't answer twice, treat it as an emergency."
+**Step 4: Write the Playbook**
+
+He types in plain words:
+
+> "Anything urgent, ring Mehta-ji and Priya together. Money things to me, but not between 11 PM and 7 AM California time. Rides go to Raju. Call Papa every morning at 9."
 > 
 
-**4. Medicine reminder**
+Huddle shows the rules as clear steps. Rahul clicks **Confirm** ✅.
 
-> "Remind Dad about his BP tablet at 8 PM. If he doesn't confirm after 3 tries, text me."
+**Step 5: Give Papa the number**
+
+Huddle shows: **"Papa's Huddle number: +1 (415) xxx-xxxx."**
+
+Rahul saves it in Papa's phone as **"HUDDLE"** and tells him: *"For anything you need, just call this, or give it a missed call."*
+
+## 👴 Papa's view: just calling
+
+Papa never sees an app. All he knows is: **"call HUDDLE and say what I need."**
+
+### Monday 10 AM: medicine has run out 🟡
+
+**1.** Papa gives a missed call to HUDDLE.
+
+**2.** 5 seconds later his phone rings:
+
+> **Huddle:** "Namaste Ramesh-ji! Boliye, kya chahiye?" (What do you need?)
+> 
+> 
+> **Papa:** "BP ki dawai khatam ho gayi hai." (My BP medicine has run out.)
+> 
+> **Huddle:** "Theek hai, main kisi ko dawai laane ke liye bolti hoon. Ho jaane par main aapko bataungi." (Okay, I'll ask someone to bring it. I'll tell you once it's done.)
 > 
 
-**5. Feeling unwell**
+**3.** Papa hangs up. **That's all he does.**
 
-> "If Dad mentions chest pain or breathing trouble, tell him to call 112 and alert everyone."
+**4.** At 11:40 AM his phone rings again:
+
+> **Huddle:** "Ramesh-ji, Raju aapki dawai le aaye hain, darwaze par hain." (Raju has brought your medicine, he's at the door.)
 > 
 
-**6. Wants to talk to someone**
+### Thursday 8 AM: a ride to the doctor 🟡
 
-> "If Mom asks for me and I don't answer, text me to call her back."
+> **Papa:** "Aaj 11 baje doctor ke paas jaana hai." (I need to go to the doctor at 11 today.)
+> 
+> 
+> **Huddle:** "Raju 10:30 baje aa jayenge. Main aapko 10:15 par yaad dila dungi." (Raju will come at 10:30. I'll remind you at 10:15.)
 > 
 
-**7. Short-term care plan**
+At 10:15 Huddle calls: *"Ramesh-ji, Raju 15 minute mein aa rahe hain."* (Raju will arrive in 15 minutes.)
 
-> "For 14 days after hospital, check on Dad at 9 AM and 7 PM and text me an update."
+### Saturday 3:40 PM: an emergency 🔴
+
+> **Papa:** "Gir gaya hoon, uth nahi pa raha." (I've fallen and can't get up.)
+> 
+> 
+> **Huddle:** "Main abhi Mehta-ji aur Priya ko bula rahi hoon. Hilna mat, main aapke saath hoon." (I'm calling Mehta-ji and Priya right now. Don't move, I'm with you.)
 > 
 
-**8. Weekend or special-day rules**
+Huddle **stays on the line with him** until a family member joins.
 
-> "On weekends, call my brother first because I'm travelling."
+## 🙋 The helpers' view: getting asked to help
+
+### Raju: the medicine request (one by one, not urgent)
+
+**10:01 AM.** Mehta-ji is tried first. He doesn't answer, so Huddle moves on.
+
+**10:02 AM.** Raju's phone rings:
+
+> **Huddle:** "Hi Raju, this is Huddle for Ramesh-ji. He needs his BP medicine from the pharmacy. Can you do it today? Press 1 for yes, 2 for no."
 > 
 
-**9. Escalation chain**
+Raju presses **1**.
 
-> "Call me. If I don't answer in 30 seconds, call my brother. If he doesn't answer, call Mehta-ji."
+> **Huddle:** "Thanks! The medicine is Telma 40. The prescription photo has been sent to you by SMS. Please call this number when you've delivered it."
 > 
 
-**10. Daily summary**
+**11:38 AM.** Raju calls HUDDLE: *"Dawai de di."* (I've delivered the medicine.)
 
-> "Text me every night at 9 PM: did Dad take his medicine, and how was he today?"
+→ Huddle calls Papa to tell him, and the board updates to ✅.
+
+### Priya and Mehta-ji: the emergency (everyone at once, urgent)
+
+**3:40:15 PM.** **Both phones ring at the same time.**
+
+> **Huddle:** "Urgent, it's about Ramesh-ji. Press 1 to take charge."
+> 
+
+**Priya presses 1 first.**
+
+- **Priya hears the briefing:** *"Your father fell 1 minute ago. He's awake and talking. Connecting you."* → She's now on the call with Papa.
+- **Mehta-ji gets his own task:** *"Priya is talking to Ramesh-ji. Please go to Flat 302. The spare key is with the watchman."*
+
+**3:44 PM.** Mehta-ji calls HUDDLE: *"I'm with him, he's okay."*
+
+→ Huddle **whispers to Priya:** *"Mehta-ji is with your father now."*
+
+**4:00 PM.** Huddle calls Priya: *"Is your father okay now? Press 1 if it's resolved."* She presses 1 ✅.
+
+→ Everyone gets a summary: *"Fell at 3:40, Mehta-ji helped him up at 3:44, no injury, resting."*
+
+## 👨‍💼 Rahul's view: staying informed (any time)
+
+### Option A: open the web app
+
+A **live board**:
+
+|  | Huddle | Handled by | Status |
+| --- | --- | --- | --- |
+| 🔴 | Papa fell | Priya + Mehta-ji | ✅ Resolved 4:00 PM |
+| 🟡 | Doctor visit | Raju | ✅ Done |
+| 🟡 | BP medicine | Raju | ✅ Delivered 11:38 AM |
+| 🟢 | Electricity bill | Rahul | ⏳ Waiting for you |
+
+### Option B: just call the number
+
+Rahul wakes up in California and calls HUDDLE:
+
+> **Huddle:** "Hi Rahul. Papa fell yesterday at 3:40 PM, but he's fine. Mehta-ji helped him up and Priya was on the call. One thing is waiting for you: the electricity bill. Want me to connect you to Papa?"
+> 
+
+### Option C: change the plan by voice
+
+> **Rahul:** "I'm travelling next week. Send money things to Priya instead."
+> 
+> 
+> **Huddle:** "Got it: from Monday to Sunday, money requests go to Priya. Should I save that?"
+> 
+> **Rahul:** "Yes."
+> 
+
+## The whole product in one flow
+
+```
+👴 Papa calls / gives a missed call / misses a check-in
+          ↓
+🤖 Huddle understands: what's needed + how urgent
+          ↓
+📖 Checks the Playbook: who handles this? are they awake?
+          ↓
+📞 Asks the right helpers
+   🔴 urgent → everyone at once
+   🟡 today → one by one
+   🟢 whenever → SMS
+          ↓
+🙋 First to accept takes charge → hears the briefing
+          ↓
+🔄 Huddle follows up until it's done
+          ↓
+✅ Tells Papa + tells everyone + records it on the board
+```
+
+**What each person does:**
+
+- **Papa:** makes one call.
+- **The helper:** presses 1.
+- **Rahul:** set it up once.
+- **Huddle does everything else.**
+
+## How Raju knows
+
+Raju knows because of **two things Rahul set up at the start**, plus a **phone call from Huddle**. Here's what happens behind the scenes between step 3 and step 4.
+
+### What Rahul set up on Day 1
+
+**1. The Circle: who does what**
+
+> 🧓 Mehta-ji: neighbour → urgent, in person
+> 
+> 
+> 🚗 **Raju: driver → rides, pickups, errands**
+> 
+
+So Huddle already has Raju's **phone number** and knows he does **errands**.
+
+**2. Papa's profile: the details**
+
+> 🏠 Address: Flat 302, Shanti Apartments, Alkapuri, Vadodara
+> 
+> 
+> 💊 Medicines: **Telma 40 (BP)**, Glycomet 500 (sugar), with a prescription photo uploaded
+> 
+> 🏪 Usual pharmacy: Apollo Pharmacy, Alkapuri
+> 
+> 💰 Payment: "Raju pays, Rahul pays him back"
+> 
+
+Papa doesn't need to explain anything, because Huddle **already knows his details.**
+
+### What happens after Papa hangs up (10:00 → 11:40)
+
+**10:00:30 · Huddle understands the request**
+
+The AI turns Papa's words into a task:
+
+> Need: **medicine pickup**
+> 
+> 
+> Which medicine: "BP ki dawai" → **Telma 40** (matched from his profile)
+> 
+> Urgency: 🟡 **today**
+> 
+
+*If Papa had 2 BP medicines, Huddle would have asked him on the call: "Telma ya Amlong?"*
+
+**10:00:31 · Huddle checks the Playbook**
+
+> Pickups → **Mehta-ji first (he's closest), then Raju**
+> 
+
+**10:00:35 · Huddle calls Mehta-ji**
+
+No answer within 30 seconds, so it moves to the next person.
+
+**10:01:10 · Huddle calls Raju** 📞
+
+> **Huddle:** "Hi Raju, this is Huddle for Ramesh-ji. He needs his BP medicine from the pharmacy today. Can you do it? Press 1 for yes, 2 for no."
+> 
+
+Raju presses **1**.
+
+**10:01:25 · Huddle gives Raju the details**
+
+> **On the call:** "Thanks Raju! I'm sending you everything by SMS."
+> 
+> 
+> **SMS to Raju:**
+> 
+> 💊 Telma 40, 1 strip
+> 
+> 🏪 Apollo Pharmacy, Alkapuri
+> 
+> 🏠 Deliver to: Flat 302, Shanti Apartments
+> 
+> 📄 Prescription: [link]
+> 
+> 💰 Pay, and Rahul will pay you back
+> 
+> ✅ When done, call this number or reply DONE
+> 
+
+**10:01:30 · Everyone is updated**
+
+- The board shows: 🟡 BP medicine → **Raju** → 🚗 on the way
+- Rahul gets an SMS: *"Raju is getting Papa's BP medicine."*
+
+**11:38 · Raju reports it's done**
+
+Any of these work:
+
+- He **replies DONE** to the SMS, or
+- He **calls the Huddle number** and says *"dawai de di"*. Huddle recognises his number and knows which task he means, or
+- If he forgets, **Huddle calls him at 1 PM**: *"Did you deliver the medicine? Press 1 for yes."*
+
+**11:40 · Huddle closes the loop**
+
+> 📞 **Calls Papa:** "Ramesh-ji, Raju aapki dawai le aaye hain." (Raju has brought your medicine.)
+> 
+> 
+> ✅ Board: BP medicine → **Delivered 11:38**
+> 
+> 💬 Rahul: *"Papa's medicine was delivered. You owe Raju ₹180."*
 >
