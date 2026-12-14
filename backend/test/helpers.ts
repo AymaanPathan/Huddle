@@ -4,21 +4,23 @@ import { CareEngine } from '../src/care/engine.js';
 import { defaultPlan } from '../src/care/plan.js';
 import type { CarePlan } from '../src/care/plan.js';
 import { openDatabase } from '../src/db.js';
+import { FamilySchema } from '../src/family/family.js';
 import type { Contact, Family } from '../src/family/family.js';
+import { HuddleStore } from '../src/care/huddles.js';
 import { Timeline } from '../src/timeline.js';
 
 // Keeps test output readable.
 console.log = () => undefined;
 console.error = () => undefined;
 
-export const family: Family = {
+export const family: Family = FamilySchema.parse({
   parent: { name: 'Ramesh Patel', address: 'Ramesh-ji', city: 'Vadodara', timeZone: 'Asia/Kolkata', phone: '+915550000001' },
   contacts: [
     { id: 'priya', name: 'Priya', relation: 'daughter', city: 'Ahmedabad', timeZone: 'Asia/Kolkata', phone: '+915550000002' },
     { id: 'rahul', name: 'Rahul', relation: 'son', city: 'San Jose', timeZone: 'America/Los_Angeles', phone: '+915550000003' },
     { id: 'mehta', name: 'Mehta-ji', relation: 'neighbour', city: 'Vadodara', timeZone: 'Asia/Kolkata', phone: '+915550000004' },
   ],
-};
+});
 
 /** 8 pm in India, 6:30 am in California (Rahul is asleep). */
 export const RAHUL_ASLEEP = new Date('2027-01-12T14:30:00Z');
@@ -91,17 +93,20 @@ export function setup(options: { plan?: CarePlan; at?: Date; onLine?: boolean; f
   const phone = new FakePhone();
   const line = new FakeLine();
   const log = new Timeline(db);
+  const huddles = new HuddleStore(db, () => options.at ?? ALL_AWAKE);
   const engine = new CareEngine(
     members,
     () => options.plan ?? defaultPlan(members),
     phone,
     log,
+    huddles,
     () => options.at ?? ALL_AWAKE,
   );
   if (options.onLine !== false) engine.parentConnected('CAdad', line);
 
   return {
     db,
+    huddles,
     log,
     engine,
     phone,
@@ -119,8 +124,11 @@ export function setup(options: { plan?: CarePlan; at?: Date; onLine?: boolean; f
 export function situation(overrides: Partial<Situation> = {}): Situation {
   return {
     category: 'emergency_fall',
-    urgency: 'critical',
+    urgency: 'urgent',
     summary: 'Ramesh-ji fell in the bathroom.',
+    summary_hindi: 'Ramesh-ji bathroom में गिर गए हैं।',
+    item: null,
+    due: null,
     parent_state: 'awake',
     person_requested: null,
     language: 'hi',

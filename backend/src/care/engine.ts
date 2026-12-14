@@ -1,8 +1,12 @@
-import { randomUUID } from 'node:crypto';
 import type { Situation } from '../ai/tools.js';
 import { findContact, nameList } from '../family/family.js';
 import type { Contact, Family } from '../family/family.js';
 import type { Timeline } from '../timeline.js';
+import type { Huddle, HuddleStatus, HuddleStore, HuddleType } from './huddles.js';
+import { pickHelpers } from './needs.js';
+import type { Need } from './needs.js';
+import { phrases, toParent } from './phrases.js';
+import type { Language, Line } from './phrases.js';
 import { quietRule, ringPlan } from './plan.js';
 import type { CarePlan, EmergencyKind, RingPlan } from './plan.js';
 
@@ -13,7 +17,7 @@ export interface Phone {
   /** Calls the parent and puts them straight into the incident's conference. */
   callParentIntoConference(incidentId: string): Promise<void>;
   /** Interrupts a live call with a spoken message, then hangs up. */
-  sayAndHangUp(callId: string, text: string): Promise<void>;
+  sayAndHangUp(callId: string, text: string, language: Language): Promise<void>;
   hangUp(callId: string): Promise<void>;
   sms(contact: Contact, text: string): Promise<void>;
 }
@@ -21,9 +25,17 @@ export interface Phone {
 /** The parent's live call with the AI. */
 export interface ParentLine {
   /** Has the AI say something as soon as it isn't talking. */
-  say(text: { hi: string; en: string }): void;
+  say(text: Line): void;
   /** Ends the AI conversation and moves the parent into the incident's conference. */
   moveToConference(incidentId: string): void;
+}
+
+/** What came of something the AI reported. */
+export interface Outcome {
+  /** What the AI should know about it. */
+  note: string;
+  /** Said to the parent word for word, in place of the AI's own reply. */
+  say?: Line;
 }
 
 export type IncidentStatus = 'ringing' | 'claimed' | 'connected' | 'unanswered' | 'closed';
@@ -46,6 +58,7 @@ export interface Incident {
   id: string;
   kind: 'emergency' | 'talk';
   summary: string;
+  summaryHindi: string;
   startedAt: Date;
   status: IncidentStatus;
   claimedBy: Contact | null;
@@ -69,6 +82,8 @@ interface ActiveIncident extends Incident {
 /** After ringing, someone who picked up gets this long to press 1. */
 const DECIDE_MS = 45_000;
 const MAX_RESTARTS = 2;
+/** After a restart, an emergency this recent is picked up again. An older one goes to everyone as a text. */
+const STILL_FRESH_MS = 10 * 60_000;
 
 /**
  * Runs the care plan when something happens: rings the family in order, lets
@@ -78,12 +93,15 @@ const MAX_RESTARTS = 2;
 export class CareEngine {
   private readonly incidents = new Map<string, ActiveIncident>();
   private readonly parentLines = new Map<string, ParentLine>();
+  /** Calls in which he has been asked which of two similar medicines he means. */
+  private readonly askedWhich = new Set<string>();
 
   constructor(
     private readonly family: Family,
     private readonly currentPlan: () => CarePlan,
     private readonly phone: Phone,
     private readonly timeline: Timeline,
+    private readonly huddles: HuddleStore,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -95,6 +113,7 @@ export class CareEngine {
 
   parentDisconnected(callSid: string): void {
     this.parentLines.delete(callSid);
+    this.askedWhich.delete(callSid);
   }
 
   parentIsOnCall(): boolean {
@@ -122,8 +141,8 @@ export class CareEngine {
     };
   }
 
-  /** Acts on what the AI understood. Returns what the AI should know about it. */
-  report(callSid: string, situation: Situation): string {
+  /** Acts on what the AI understood. */
+  report(callSid: string, situation: Situation): Outcome {
     const { category, summary, person_requested: person } = situation;
     this.timeline.record('situation', `${category} (${situation.urgency}): ${summary} State: ${situation.parent_state}`, null, {
       category,
@@ -133,22 +152,74 @@ export class CareEngine {
 
     switch (category) {
       case 'emergency_fall':
-        return this.reportEmergency(callSid, 'emergency', summary);
+        return this.reportEmergency(callSid, 'emergency', situation);
       case 'emergency_medical':
-        return this.reportEmergency(callSid, 'medical', summary);
+        return this.reportEmergency(callSid, 'medical', situation);
+      case 'medicine':
+      case 'ride':
+      case 'bill':
+      case 'doctor_visit':
+      case 'errand':
+      case 'lonely':
+        return this.reportNeed(callSid, category, situation);
       case 'wants_to_talk':
         return this.reportWantsToTalk(callSid, person);
       case 'unwell_non_urgent':
-        return 'Recorded for the family to see. Nobody is being called. Keep talking with him kindly.';
+        return { note: 'Recorded for the family to see. Nobody is being called. Keep talking with him kindly.' };
       case 'casual_chat':
-        return 'Recorded.';
+        return { note: 'Recorded.' };
     }
   }
 
   /** The parent asked for help by missed call, then didn't answer when Huddle called back. */
   parentUnreachable(summary: string): void {
     if ([...this.incidents.values()].some((i) => i.kind === 'emergency' && isOpen(i))) return;
-    this.start('emergency', null, summary, ringPlan(this.currentPlan(), this.family, 'emergency', this.now()));
+    const hindi = `${this.parentName} ने missed call दिया, पर अब फ़ोन नहीं उठा रहे हैं।`;
+    this.start('emergency', null, summary, hindi, ringPlan(this.currentPlan(), this.family, 'emergency', this.now()));
+  }
+
+  /** After a restart: an emergency that was still ringing must not be forgotten. */
+  resume(): void {
+    for (const huddle of this.huddles.unfinished()) {
+      if (huddle.status === 'connected') this.huddles.update(huddle.id, { status: 'taken' });
+      if (huddle.status !== 'finding') continue;
+      if (huddle.type !== 'emergency' && huddle.type !== 'medical') {
+        this.huddles.update(huddle.id, { status: 'waiting' });
+        continue;
+      }
+      const plan = ringPlan(this.currentPlan(), this.family, huddle.type, this.now());
+      const isFresh = this.now().getTime() - Date.parse(huddle.createdAt) < STILL_FRESH_MS;
+      this.timeline.record('problem', 'Huddle restarted while the family was being called', huddle.id);
+      const incident = this.track(huddle, isFresh ? plan : { steps: [], textNow: [] });
+      void this.ringFamily(incident);
+    }
+  }
+
+  // ── The family's web page ──────────────────────────────────
+
+  /** Someone will take care of it. Returns what is in the way, if anything. */
+  take(huddleId: string, contact: Contact): string | null {
+    const huddle = this.huddles.get(huddleId);
+    if (!huddle || isOver(huddle)) return 'This is already finished.';
+    if (this.isBusy(huddle)) return 'Huddle is calling the family about this right now.';
+    if (huddle.owner === contact.id) return null;
+    this.huddles.update(huddleId, { status: 'taken', owner: contact.id });
+    this.timeline.record('claimed', `${contact.name} is taking care of it`, huddleId, { contacts: [contact.id] });
+    return null;
+  }
+
+  finish(huddleId: string, contact: Contact): string | null {
+    const huddle = this.huddles.get(huddleId);
+    if (!huddle || isOver(huddle)) return 'This is already finished.';
+    if (this.isBusy(huddle)) return 'Huddle is calling the family about this right now.';
+    this.huddles.update(huddleId, { status: 'done', owner: huddle.owner ?? contact.id });
+    this.timeline.record('resolved', `${contact.name} marked it as done`, huddleId, { contacts: [contact.id] });
+    return null;
+  }
+
+  private isBusy(huddle: Huddle): boolean {
+    const incident = this.incidents.get(huddle.id);
+    return incident !== undefined && isOpen(incident);
   }
 
   // ── The family's calls ─────────────────────────────────────
@@ -164,8 +235,8 @@ export class CareEngine {
     if (!incident || !contact) return false;
     if (incident.status !== 'ringing') return incident.status === 'claimed' && incident.claimedBy?.id === contact.id;
 
-    incident.status = 'claimed';
     incident.claimedBy = contact;
+    this.setStatus(incident, 'claimed');
     this.timeline.record('claimed', `${contact.name} pressed 1 and took charge`, incident.id, { contacts: [contact.id] });
     this.hangUpExcept(incident, contact.id);
     incident.finishStep();
@@ -177,7 +248,7 @@ export class CareEngine {
     const incident = this.incidents.get(incidentId);
     const contact = incident?.claimedBy;
     if (!incident || !contact || incident.status !== 'claimed') return;
-    incident.status = 'connected';
+    this.setStatus(incident, 'connected');
 
     const line = this.lineFor(incident);
     if (line) {
@@ -202,13 +273,13 @@ export class CareEngine {
     const incident = this.incidents.get(incidentId);
     const contact = incident?.claimedBy;
     if (!incident || !contact || incident.status !== 'connected') return;
-    incident.status = 'closed';
+    this.setStatus(incident, 'closed');
     this.timeline.record('unreachable', `${this.parentName} did not answer. Told ${contact.name} to check on him`, incident.id, { contacts: [contact.id] });
 
     const callId = incident.calls.get(contact.id);
     if (!callId) return;
-    const warning = `${this.parentName} is not answering his phone. Please go to him, or send someone, right away. If you can't reach him, call 1 1 2.`;
-    this.phone.sayAndHangUp(callId, warning).catch((err: unknown) => {
+    const warning = phrases.parentNotAnswering(this.parentName, this.family.parent, contact.language);
+    this.phone.sayAndHangUp(callId, warning, contact.language).catch((err: unknown) => {
       this.problem(`Couldn't warn ${contact.name}`, err, incident);
     });
   }
@@ -236,65 +307,189 @@ export class CareEngine {
   close(incidentId: string): void {
     const incident = this.incidents.get(incidentId);
     if (incident?.status !== 'connected') return;
-    incident.status = 'closed';
+    this.setStatus(incident, 'closed');
     this.timeline.record('closed', `Call with ${incident.claimedBy?.name ?? 'the family'} ended`, incident.id);
   }
 
   // ── Internals ──────────────────────────────────────────────
 
-  private reportEmergency(callSid: string, kind: EmergencyKind, summary: string): string {
-    const advice = kind === 'medical' ? 'Tell him clearly to call 112 for an ambulance. ' : '';
+  private reportEmergency(callSid: string, kind: EmergencyKind, { summary, summary_hindi: hindi }: Situation): Outcome {
     const open = this.openIncident(callSid);
     if (open?.kind === 'emergency') {
+      const isWorse = kind === 'medical' && this.huddles.get(open.id)?.type !== 'medical';
       open.summary = summary;
-      return `${advice}The family alert is already running and now has this information. Stay with him.`;
+      open.summaryHindi = hindi;
+      this.huddles.update(open.id, { summary, summaryHindi: hindi, ...(kind === 'medical' && { type: kind }) });
+      return {
+        note: 'The family alert is already running and now has this information. Stay with him. If he may need an ambulance, tell him to call 112.',
+        ...(isWorse && { say: toParent.call112 }),
+      };
     }
     if (open) {
       // He had asked to talk to someone. The emergency comes first.
       open.status = 'closed';
+      this.huddles.update(open.id, { status: 'cancelled' });
       this.hangUpExcept(open, null);
       open.finishStep();
     }
 
     const plan = ringPlan(this.currentPlan(), this.family, kind, this.now());
-    const incident = this.start('emergency', callSid, summary, plan);
-    const first = incident.plan.steps[0];
-    if (!first) {
-      return `${advice}Nobody in the family can be called right now. Tell him to call 112 or a neighbour, and stay with him.`;
-    }
-    return `${advice}Now ringing ${nameList(first.contacts)}. You may tell him that. Nobody has answered yet, so don't say anyone is coming. The system will tell him when someone answers.`;
+    const incident = this.start(kind, callSid, summary, hindi, plan);
+    const ringing = incident.plan.steps[0]?.contacts ?? [];
+    return {
+      note:
+        ringing.length > 0
+          ? `Now ringing ${nameList(ringing)}. Nobody has answered yet, so don't say anyone is coming. The system will tell him when someone answers.`
+          : 'Nobody in the family can be called right now. Stay with him.',
+      say: toParent.emergency(
+        kind === 'medical',
+        ringing.map((c) => c.name),
+      ),
+    };
   }
 
-  private reportWantsToTalk(callSid: string, person: string | null): string {
-    if (this.openIncident(callSid)) return 'A family call is already in progress. Tell him it is being arranged.';
-    if (!person) return 'Ask him who he would like to talk to, then report again with the name.';
+  private reportWantsToTalk(callSid: string, person: string | null): Outcome {
+    if (this.openIncident(callSid)) return { note: 'A family call is already in progress. Tell him it is being arranged.' };
+    if (!person) return { note: 'Ask him who he would like to talk to, then report again with the name.' };
     const contact = findContact(this.family, person);
-    if (!contact) return `"${person}" is not in his contacts. He can be connected to: ${nameList(this.family.contacts)}.`;
-    if (!contact.phone) return `${contact.name} has no phone number saved, so they can't be called. Tell him that kindly.`;
+    if (!contact) return { note: `"${person}" is not in his contacts. He can be connected to: ${nameList(this.family.contacts)}.` };
+    if (!contact.phone) return { note: `${contact.name} has no phone number saved, so they can't be called. Tell him that kindly.` };
 
     if (quietRule(this.currentPlan(), contact, this.now())) {
       this.text(null, [contact], this.callBackText());
-      return `It is night where ${contact.name} lives, so they are being texted to call him back. Tell him that.`;
+      return { note: `It is night where ${contact.name} lives, so they are being texted to call him back. Tell him that.` };
     }
-    this.start('talk', callSid, `${this.parentName} wants to talk to you.`, {
+    this.start('talk', callSid, `${this.parentName} wants to talk to ${contact.name}.`, `${this.parentName} ${contact.name} से बात करना चाहते हैं।`, {
       steps: [{ contacts: [contact], seconds: 30 }],
       textNow: [],
     });
-    return `Calling ${contact.name} now. Tell him you are trying, and keep him company. The system will connect them if ${contact.name} answers.`;
+    return { note: `Calling ${contact.name} now. Tell him you are trying, and keep him company. The system will connect them if ${contact.name} answers.`, say: toParent.callingTo(contact.name) };
   }
 
-  private start(kind: Incident['kind'], parentCallSid: string | null, summary: string, plan: RingPlan): ActiveIncident {
+  /** Something the parent needs that isn't an emergency: saved for the family, and the best person is asked. */
+  private reportNeed(callSid: string, need: Need, situation: Situation): Outcome {
+    const { urgency, item: reported, due } = situation;
+    const similar = need === 'medicine' ? this.similarMedicines(callSid, reported) : [];
+    const item = similar.length > 0 ? null : reported;
+    const which = similar.length > 0 ? toParent.whichOf(similar) : toParent.whichMedicine;
+    // The AI's own summary would name the medicine it guessed.
+    const summary = similar.length > 0 ? `${this.parentName} needs medicine: ${similar.join(' or ')}.` : situation.summary;
+    const summaryHindi = similar.length > 0 ? `${this.parentName} को दवाई चाहिए: ${similar.join(' या ')}।` : situation.summary_hindi;
+    const missing = need === 'medicine' && !item ? ' Ask him which medicine, then report it again with its name.' : '';
+    const before = this.huddles.same(need, item, callSid);
+    if (before) {
+      const details = { summary, summaryHindi, urgency, item: item ?? before.item, due: due ?? before.due };
+      const learned = details.item !== before.item || details.due !== before.due;
+      this.huddles.update(before.id, details);
+      if (learned) this.timeline.record('need', `${this.parentName} added: ${[item, due].filter(Boolean).join(', ')}`, before.id);
+      const owner = before.owner ? findContact(this.family, before.owner) : undefined;
+      const asked = findContact(this.family, before.helpers[0] ?? '');
+      // Whoever was asked got a text without this detail.
+      if (learned && asked) {
+        this.askAbout(before.id, asked);
+        if (!owner) return { note: `${asked.name} is being sent a text about it. Nobody has agreed yet.`, say: toParent.asked(asked.name) };
+      }
+      if (!details.item && missing) return { note: `Already saved for the family to see.${missing}`, say: which };
+      if (owner) return { note: `This is already being taken care of by ${owner.name}. Tell him that.` };
+      return { note: `This is already saved${asked ? `, and ${asked.name} has been sent a text` : ''}. Nobody has agreed to it yet. Tell him that.` };
+    }
+
+    const helpers = pickHelpers(this.currentPlan(), this.family, need, this.now()).map((h) => h.contact);
+    const huddle = this.huddles.open({
+      type: need,
+      urgency,
+      summary,
+      summaryHindi,
+      item,
+      due,
+      status: 'waiting',
+      owner: null,
+      helpers: helpers.map((c) => c.id),
+      callSid,
+    });
+    this.timeline.record('need', summary, huddle.id);
+    const [first] = helpers;
+    if (!first) return { note: `Saved for the family to see. Nobody has a phone number saved, so nobody was asked. Tell him the family will see it.${missing}` };
+    // Without the medicine's name the text would be no use. It is sent when he says it.
+    if (missing) return { note: `Saved for the family to see.${missing}`, say: which };
+    this.askAbout(huddle.id, first);
+    return {
+      note: `Saved for the family to see, and ${first.name} is being sent a text about it. Nobody has agreed yet, so don't promise anything.`,
+      say: toParent.asked(first.name),
+    };
+  }
+
+  /**
+   * Two medicines for the same thing: the AI tends to pick one. The wrong
+   * medicine is worse than one more question, so he is asked once per call.
+   */
+  private similarMedicines(callSid: string, item: string | null): string[] {
+    const { medicines } = this.family.parent;
+    const meant = medicines.find((m) => item?.toLowerCase().includes(m.name.toLowerCase()));
+    if (!meant?.usedFor || this.askedWhich.has(callSid)) return [];
+    const similar = medicines.filter((m) => m.usedFor.toLowerCase() === meant.usedFor.toLowerCase());
+    if (similar.length < 2) return [];
+    this.askedWhich.add(callSid);
+    return similar.map((m) => m.name);
+  }
+
+  private askAbout(huddleId: string, contact: Contact): void {
+    const huddle = this.huddles.get(huddleId);
+    if (!huddle) return;
+    const { parent } = this.family;
+    const isPickup = huddle.type === 'medicine' || huddle.type === 'errand';
+    // Longer texts cost more, so nothing is said twice.
+    const isNew = (detail: string): boolean => !huddle.summary.toLowerCase().includes(detail.toLowerCase());
+    const parts = [
+      `Huddle: ${huddle.summary}`,
+      huddle.item && isNew(huddle.item) && `What: ${huddle.item}.`,
+      huddle.due && isNew(huddle.due) && `When: ${huddle.due}.`,
+      huddle.type === 'medicine' && parent.pharmacy && `Pharmacy: ${parent.pharmacy}.`,
+      isPickup && parent.home && `Bring to: ${parent.home}.`,
+      isPickup && parent.payment && `Payment: ${parent.payment}.`,
+      `Can you help? Please call ${parent.address}: ${parent.phone}`,
+    ];
+    this.text(huddle, [contact], parts.filter(Boolean).join(' '));
+  }
+
+  private start(type: Extract<HuddleType, EmergencyKind | 'talk'>, parentCallSid: string | null, summary: string, hindi: string, plan: RingPlan): ActiveIncident {
+    const kind = type === 'talk' ? 'talk' : 'emergency';
+    const huddle = this.huddles.open({
+      type,
+      urgency: kind === 'emergency' ? 'urgent' : 'today',
+      summary,
+      summaryHindi: hindi,
+      item: null,
+      due: null,
+      status: 'finding',
+      owner: null,
+      helpers: plan.steps.flatMap((step) => step.contacts.map((c) => c.id)),
+      callSid: parentCallSid,
+    });
+    const incident = this.track(huddle, plan);
+
+    if (kind === 'emergency') {
+      this.timeline.record('emergency', summary, incident.id);
+      this.text(incident, plan.textNow, `Huddle: ${summary} The family is being called now.`);
+    }
+    void this.ringFamily(incident);
+    return incident;
+  }
+
+  /** The live side of a huddle: who is being called right now. */
+  private track(huddle: Huddle, plan: RingPlan): ActiveIncident {
     const steps = plan.steps
       .map((step) => ({ ...step, contacts: step.contacts.filter((c) => c.phone) }))
       .filter((step) => step.contacts.length > 0);
     const incident: ActiveIncident = {
-      id: randomUUID(),
-      kind,
-      summary,
-      startedAt: this.now(),
+      id: huddle.id,
+      kind: huddle.type === 'talk' ? 'talk' : 'emergency',
+      summary: huddle.summary,
+      summaryHindi: huddle.summaryHindi,
+      startedAt: new Date(huddle.createdAt),
       status: 'ringing',
       claimedBy: null,
-      parentCallSid,
+      parentCallSid: huddle.callSid,
       plan: { steps, textNow: plan.textNow },
       calls: new Map(),
       hungUp: new Set(),
@@ -304,13 +499,21 @@ export class CareEngine {
       restarts: 0,
     };
     this.incidents.set(incident.id, incident);
-
-    if (kind === 'emergency') {
-      this.timeline.record('emergency', summary, incident.id);
-      this.text(incident, plan.textNow, `Huddle: ${summary} The family is being called now.`);
-    }
-    void this.ringFamily(incident);
     return incident;
+  }
+
+  /** Saved at once, so a restart knows where things stood. */
+  private setStatus(incident: ActiveIncident, status: IncidentStatus): void {
+    incident.status = status;
+    const saved: Record<IncidentStatus, HuddleStatus> = {
+      ringing: 'finding',
+      claimed: 'finding',
+      connected: 'connected',
+      unanswered: 'waiting',
+      // Reaching him isn't the same as him being fine. The family marks that.
+      closed: incident.kind === 'emergency' ? 'taken' : 'done',
+    };
+    this.huddles.update(incident.id, { status: saved[status], owner: incident.claimedBy?.id ?? null });
   }
 
   private async ringFamily(incident: ActiveIncident): Promise<void> {
@@ -367,13 +570,13 @@ export class CareEngine {
   private resumeRinging(incident: ActiveIncident, contact: Contact): void {
     this.timeline.record('problem', `${contact.name} hung up before being connected`, incident.id);
     incident.claimedBy = null;
-    incident.status = 'ringing';
+    this.setStatus(incident, 'ringing');
     if (incident.restarts++ < MAX_RESTARTS) void this.ringFamily(incident);
     else this.nobodyAnswered(incident);
   }
 
   private nobodyAnswered(incident: ActiveIncident): void {
-    incident.status = 'unanswered';
+    this.setStatus(incident, 'unanswered');
     const line = this.lineFor(incident);
 
     if (incident.kind === 'talk') {
@@ -412,7 +615,7 @@ export class CareEngine {
   }
 
   /** Sends SMS without holding anything up. Delivery isn't certain, so the timeline has it too. */
-  private text(incident: Incident | null, contacts: Contact[], message: string): void {
+  private text(incident: { id: string } | null, contacts: Contact[], message: string): void {
     for (const contact of contacts) {
       if (!contact.phone) continue;
       this.phone.sms(contact, message).then(
@@ -430,7 +633,7 @@ export class CareEngine {
     return `Huddle: ${this.parentName} wants to talk to you. Please call him back on ${this.family.parent.phone}.`;
   }
 
-  private problem(what: string, err: unknown, incident: Incident | null): void {
+  private problem(what: string, err: unknown, incident: { id: string } | null): void {
     this.timeline.record('problem', `${what}: ${err instanceof Error ? err.message : String(err)}`, incident?.id);
   }
 
@@ -449,4 +652,8 @@ export class CareEngine {
 
 function isOpen(incident: Incident): boolean {
   return incident.status === 'ringing' || incident.status === 'claimed' || incident.status === 'connected';
+}
+
+function isOver(huddle: Huddle): boolean {
+  return huddle.status === 'done' || huddle.status === 'cancelled';
 }

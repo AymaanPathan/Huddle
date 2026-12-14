@@ -19,7 +19,7 @@ function twoGroups(): CarePlan {
 test('a fall rings everyone together; first to press 1 wins and the rest are hung up and texted', async () => {
   const t = setup();
   const advice = t.engine.report('CAdad', situation());
-  assert.match(advice, /ringing Priya, Rahul and Mehta-ji/);
+  assert.match(advice.note, /ringing Priya, Rahul and Mehta-ji/);
   await settle();
   assert.deepEqual(t.phone.rung, ['priya', 'rahul', 'mehta']);
 
@@ -162,7 +162,7 @@ test('reporting the same emergency again updates the briefing without ringing tw
   await settle();
   const advice = t.engine.report('CAdad', situation({ category: 'emergency_medical', summary: 'He has chest pain.' }));
   await settle();
-  assert.match(advice, /112/);
+  assert.match(advice.say?.en ?? '', /112/);
   assert.equal(t.phone.rung.length, 3);
   assert.equal(t.engine.incident(t.incidentId())?.summary, 'He has chest pain.');
   t.engine.claim(t.incidentId(), 'priya');
@@ -183,8 +183,8 @@ test('asking for someone calls only them, and an emergency takes over from that'
 
 test('asking for someone who is asleep texts them; unknown people are refused', async () => {
   const t = setup({ at: RAHUL_ASLEEP });
-  assert.match(t.engine.report('CAdad', situation({ category: 'wants_to_talk', person_requested: 'Rahul' })), /night/);
-  assert.match(t.engine.report('CAdad', situation({ category: 'wants_to_talk', person_requested: 'Suresh' })), /not in his contacts/);
+  assert.match(t.engine.report('CAdad', situation({ category: 'wants_to_talk', person_requested: 'Rahul' })).note, /night/);
+  assert.match(t.engine.report('CAdad', situation({ category: 'wants_to_talk', person_requested: 'Suresh' })).note, /not in his contacts/);
   await settle();
   assert.deepEqual(t.phone.rung, []);
   assert.deepEqual(t.phone.texted, ['rahul']);
@@ -193,7 +193,7 @@ test('asking for someone who is asleep texts them; unknown people are refused', 
 test('with no phone numbers saved, the AI is told nobody can be called', async () => {
   const nobody = { ...family, contacts: family.contacts.map((c) => ({ ...c, phone: '' })) };
   const t = setup({ family: nobody });
-  assert.match(t.engine.report('CAdad', situation()), /Nobody in the family can be called/);
+  assert.match(t.engine.report('CAdad', situation()).note, /Nobody in the family can be called/);
   await settle();
   assert.deepEqual(t.phone.texts, []);
 });
