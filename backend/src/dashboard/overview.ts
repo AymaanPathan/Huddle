@@ -1,3 +1,5 @@
+import { NEEDS, pickHelpers } from '../care/needs.js';
+import type { Need } from '../care/needs.js';
 import { quietRule } from '../care/plan.js';
 import type { LiveIncident } from '../care/engine.js';
 import type { TimelineEvent } from '../timeline.js';
@@ -8,7 +10,7 @@ const EVENT_LIMIT = 300;
 const LINE_LIMIT = 80;
 
 export function buildOverview(sources: DashboardSources, now = new Date()): Overview {
-  const { demo, family, engine, plans, timeline } = sources;
+  const { demo, huddleNumber, family, engine, plans, huddles, timeline, practice } = sources;
   const saved = plans.latest();
   const current = saved?.plan ?? plans.current();
   const events = timeline.latest(EVENT_LIMIT);
@@ -18,11 +20,17 @@ export function buildOverview(sources: DashboardSources, now = new Date()): Over
   return {
     demo,
     now: now.toISOString(),
+    huddleNumber,
     parent: { ...family.parent, phone: lastDigits(family.parent.phone) },
     contacts: family.contacts.map((c) => ({ ...c, phone: lastDigits(c.phone), quietNow: quietRule(current, c, now) })),
     status: parentStatus(events, live, engine.parentIsOnCall(), lastHeard, now),
     lastHeard,
     live,
+    huddles: [...huddles.unfinished(), ...huddles.finishedSince(new Date(now.getTime() - DAY_MS))],
+    helpersFor: Object.fromEntries(
+      NEEDS.map((need) => [need, pickHelpers(current, family, need, now).map((h) => h.contact.id)]),
+    ) as Record<Need, string[]>,
+    practice: practice?.state() ?? null,
     events,
     conversation: timeline.latestLines(LINE_LIMIT),
     plan: {
@@ -59,6 +67,8 @@ export function parentStatus(
     const helped = story.find((e) => e.type === 'connected' || e.type === 'claimed');
     const failed = story.some((e) => e.type === 'unanswered' || e.type === 'unreachable');
     const talked = story.some((e) => e.type === 'closed');
+    const resolved = story.find((e) => e.type === 'resolved');
+    if (resolved) return { kind: 'resolved', at: resolved.at, summary: emergency.text, contactId: resolved.data.contacts?.[0] ?? null };
     return {
       kind: talked && !failed ? 'handled' : 'needs_attention',
       at: story[0]?.at ?? emergency.at,
@@ -73,7 +83,10 @@ export function parentStatus(
 
   const summary = situation && isRecent(situation.at) ? (situation.data.summary ?? null) : null;
   if (summary === null) return { kind: 'heard', at: lastHeard, summary, contactId: null };
-  return { kind: situation?.data.category === 'unwell_non_urgent' ? 'unwell' : 'fine', at: lastHeard, summary, contactId: null };
+  const category = situation?.data.category;
+  const isNeed = (NEEDS as readonly (string | undefined)[]).includes(category);
+  const kind = isNeed ? 'asked' : category === 'unwell_non_urgent' ? 'unwell' : 'fine';
+  return { kind, at: lastHeard, summary, contactId: null };
 }
 
 function lastDigits(phone: string): string | null {

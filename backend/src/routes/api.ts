@@ -8,6 +8,9 @@ import { requireFamily, signIn } from '../dashboard/access.js';
 import { buildOverview } from '../dashboard/overview.js';
 import type { DashboardSources, DraftResponse } from '../dashboard/types.js';
 import { findContact } from '../family/family.js';
+import type { Contact } from '../family/family.js';
+import type { FamilyStore } from '../family/familyStore.js';
+import { createCircleRouter } from './circle.js';
 
 const DraftRequest = z.object({
   author: z.string(),
@@ -23,6 +26,12 @@ const SaveRequest = z.object({
   basedOn: z.number().int(),
 });
 
+const PracticeStep = z.discriminatedUnion('do', [
+  z.object({ do: z.enum(['call', 'hang_up']) }),
+  z.object({ do: z.literal('say'), text: z.string().trim().min(1).max(500) }),
+  z.object({ do: z.enum(['press_1', 'helper_hang_up']), contact: z.string() }),
+]);
+
 /** Many small changes in a row are sent as one update. */
 const GROUP_MS = 80;
 /** Also keeps the connection open, and local times and night rules current. */
@@ -30,14 +39,15 @@ const REFRESH_MS = 20_000;
 
 export interface ApiDependencies extends DashboardSources {
   planner: AiProvider;
+  familyStore: FamilyStore;
   /** Null when no link is needed (the local demo). */
   accessKey: string | null;
   playDemo?: (() => void) | undefined;
 }
 
 /** The family's web page: live overview, and writing the care plan. */
-export function createApiRouter({ planner, accessKey, playDemo, ...sources }: ApiDependencies): Router {
-  const { family, plans, timeline } = sources;
+export function createApiRouter({ planner, accessKey, playDemo, familyStore, ...sources }: ApiDependencies): Router {
+  const { family, engine, plans, timeline, practice } = sources;
   const router = Router();
   let drafting = false;
 
@@ -112,6 +122,36 @@ export function createApiRouter({ planner, accessKey, playDemo, ...sources }: Ap
     timeline.record('plan', `${author.name} changed the care plan`, null, { contacts: [author.id] });
     res.json({ ok: true });
   });
+
+  const huddleAction = (act: (id: string, contact: Contact) => string | null) => (req: Request<{ id: string }>, res: Response) => {
+    const { author } = z.object({ author: z.string() }).catch({ author: '' }).parse(req.body);
+    const contact = findContact(family, author);
+    const problem = contact ? act(req.params.id, contact) : 'Choose your name first, so everyone knows who it is.';
+    if (problem) res.status(409).json({ error: problem });
+    else res.json({ ok: true });
+  };
+  router.post('/huddles/:id/take', huddleAction((id, contact) => engine.take(id, contact)));
+  router.post('/huddles/:id/done', huddleAction((id, contact) => engine.finish(id, contact)));
+
+  router.use('/circle', createCircleRouter({ ...sources, familyStore }));
+
+  if (practice) {
+    router.post('/practice', (req, res) => {
+      const step = PracticeStep.safeParse(req.body);
+      if (!step.success) {
+        res.status(400).json({ error: 'That is not something to practise.' });
+        return;
+      }
+      const { data } = step;
+      if (data.do === 'call') practice.callHuddle();
+      if (data.do === 'hang_up') practice.parentHangsUp();
+      if (data.do === 'press_1') practice.press1(data.contact);
+      if (data.do === 'helper_hang_up') practice.hangUpHelper(data.contact);
+      // Replies take a few seconds. They arrive on the page as they happen.
+      if (data.do === 'say') void practice.parentSays(data.text);
+      res.json({ ok: true });
+    });
+  }
 
   if (playDemo) {
     router.post('/demo', (_req, res) => {

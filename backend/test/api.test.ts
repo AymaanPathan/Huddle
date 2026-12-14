@@ -9,6 +9,7 @@ import { defaultPlan } from '../src/care/plan.js';
 import { PlanStore } from '../src/care/planStore.js';
 import { parentStatus } from '../src/dashboard/overview.js';
 import type { Overview } from '../src/dashboard/types.js';
+import { FamilyStore } from '../src/family/familyStore.js';
 import { createApiRouter } from '../src/routes/api.js';
 import { family, settle, setup, situation } from './helpers.js';
 
@@ -21,7 +22,7 @@ const planner: AiProvider = {
 const t = setup();
 const plans = new PlanStore(t.db, family);
 const app = express();
-app.use('/api', createApiRouter({ demo: false, family, engine: t.engine, plans, timeline: t.log, planner, accessKey: KEY }));
+app.use('/api', createApiRouter({ demo: false, huddleNumber: '+15005550006', family, familyStore: new FamilyStore(family, null), engine: t.engine, plans, huddles: t.huddles, timeline: t.log, planner, accessKey: KEY }));
 const server = createServer(app);
 let base = '';
 

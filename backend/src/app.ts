@@ -6,10 +6,13 @@ import express from 'express';
 import type { AiProvider } from './ai/providers/types.js';
 import { CareEngine } from './care/engine.js';
 import type { Phone } from './care/engine.js';
+import { HuddleStore } from './care/huddles.js';
 import { PlanStore } from './care/planStore.js';
-import type { Family } from './family/family.js';
+import { config } from './config.js';
+import type { FamilyStore } from './family/familyStore.js';
 import { verifyTwilioSignature } from './middleware/twilioSignature.js';
 import type { TwilioPhone } from './phone/twilioPhone.js';
+import type { Practice } from './practice.js';
 import { attachRelayServer } from './relay/server.js';
 import { createApiRouter } from './routes/api.js';
 import { createFamilyRouter } from './routes/family.js';
@@ -20,7 +23,7 @@ import { Timeline } from './timeline.js';
 export const WEB_PAGE_FOLDER = fileURLToPath(new URL('../../frontend/dist', import.meta.url));
 
 export interface AppOptions {
-  family: Family;
+  familyStore: FamilyStore;
   db: DatabaseSync;
   phone: Phone & Pick<TwilioPhone, 'callParent'>;
   /** Talks on the phone: must be fast. */
@@ -28,7 +31,9 @@ export interface AppOptions {
   /** Writes care plans: must be careful. */
   planner: AiProvider;
   accessKey: string | null;
-  /** Demo mode only: acts out an emergency with a pretend phone. */
+  /** Demo mode only: every phone is played on the page. */
+  practice?: Practice;
+  /** Demo mode only: acts out an emergency. */
   playDemo?: () => void;
 }
 
@@ -39,10 +44,13 @@ export interface App {
   timeline: Timeline;
 }
 
-export function createApp({ family, db, phone, provider, planner, accessKey, playDemo }: AppOptions): App {
+export function createApp({ familyStore, db, phone, provider, planner, accessKey, practice, playDemo }: AppOptions): App {
+  const { family } = familyStore;
   const timeline = new Timeline(db);
+  const huddles = new HuddleStore(db);
   const plans = new PlanStore(db, family);
-  const engine = new CareEngine(family, () => plans.current(), phone, timeline);
+  const engine = new CareEngine(family, () => plans.current(), phone, timeline, huddles);
+  practice?.connect(engine, timeline);
 
   const app = express();
   app.disable('x-powered-by');
@@ -53,7 +61,23 @@ export function createApp({ family, db, phone, provider, planner, accessKey, pla
   const twilioForm = express.urlencoded({ extended: false }); // Twilio webhooks are form-encoded
   app.use('/voice', twilioForm, verifyTwilioSignature, createVoiceRouter({ family, engine, phone, timeline }));
   app.use('/family', twilioForm, verifyTwilioSignature, createFamilyRouter(family, engine));
-  app.use('/api', createApiRouter({ playDemo, demo: playDemo !== undefined, family, engine, plans, timeline, planner, accessKey }));
+  app.use(
+    '/api',
+    createApiRouter({
+      playDemo,
+      practice,
+      huddles,
+      demo: playDemo !== undefined,
+      huddleNumber: config.twilio.phoneNumber,
+      family,
+      familyStore,
+      engine,
+      plans,
+      timeline,
+      planner,
+      accessKey,
+    }),
+  );
   app.use(express.static(WEB_PAGE_FOLDER));
 
   const server = createServer(app);
