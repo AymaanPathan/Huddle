@@ -1,55 +1,87 @@
-import type { CarePlan, ContactInput, DraftResponse, Overview, ParentInput } from './types';
+import type {
+  ActivityView,
+  CarePlan,
+  CircleDetail,
+  CircleSummary,
+  ContactInput,
+  DraftResponse,
+  ParentInput,
+  WorkflowView,
+} from './types';
 
-async function send<T>(path: string, body: unknown, signal?: AbortSignal, method = 'POST'): Promise<T> {
+/** A message from Huddle that the family can read. `status` is the HTTP status, or 0 when Huddle can't be reached. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
     signal: signal ?? null,
   }).catch((err: unknown) => {
     if (signal?.aborted) throw err;
-    throw new Error("Can't reach Huddle. Check your internet and try again.");
+    throw new ApiError("Can't reach Huddle. Is the backend running?", 0);
   });
   const answer = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(answer.error ?? 'Something went wrong. Please try again.');
+  if (!res.ok) {
+    if (res.status === 401) locked.forEach((fn) => { fn(); });
+    throw new ApiError(answer.error ?? 'Something went wrong. Please try again.', res.status);
+  }
   return answer;
 }
 
-export const draftPlan = (author: string, request: string, current: CarePlan | null, signal: AbortSignal) =>
-  send<DraftResponse>('/plan/draft', { author, request, current }, signal);
-
-export const savePlan = (author: string, request: string, plan: CarePlan, basedOn: number) =>
-  send('/plan', { author, request, plan, basedOn });
-
-export const saveParent = (author: string, details: ParentInput) => send('/circle/parent', { author, details }, undefined, 'PUT');
-
-export const addPerson = (author: string, details: ContactInput) => send<{ id: string }>('/circle/people', { author, details });
-
-export const savePerson = (author: string, id: string, details: ContactInput) =>
-  send<{ id: string }>(`/circle/people/${id}`, { author, details }, undefined, 'PUT');
-
-export const removePerson = (author: string, id: string) => send(`/circle/people/${id}`, { author }, undefined, 'DELETE');
-
-export async function getOverview(): Promise<Overview | null> {
-  const res = await fetch('/api/overview').catch(() => null);
-  return res?.ok ? ((await res.json()) as Overview) : null;
+const locked = new Set<() => void>();
+/** Called when the browser has no family key. */
+export function onLocked(fn: () => void): () => void {
+  locked.add(fn);
+  return () => locked.delete(fn);
 }
 
-export const huddleAction = (author: string, id: string, action: 'take' | 'done') => send(`/huddles/${id}/${action}`, { author });
+const c = (circle: string) => `/circles/${encodeURIComponent(circle)}`;
 
-type PracticeStep =
-  | { do: 'call' | 'hang_up' }
-  | { do: 'say'; text: string }
-  | { do: 'press_1' | 'helper_hang_up'; contact: string };
+export const api = {
+  circles: () => request<CircleSummary[]>('GET', '/circles'),
+  createCircle: (name: string) => request<{ id: string }>('POST', '/circles', { name }),
+  circle: (id: string) => request<CircleDetail>('GET', c(id)),
+  renameCircle: (id: string, name: string) => request('PATCH', c(id), { name }),
+  deleteCircle: (id: string) => request('DELETE', c(id)),
 
-export const practise = (step: PracticeStep) => send('/practice', step);
+  saveParent: (id: string, details: ParentInput) => request('PUT', `${c(id)}/parent`, { details }),
+  addPerson: (id: string, details: ContactInput) => request<{ id: string }>('POST', `${c(id)}/people`, { details }),
+  savePerson: (id: string, person: string, details: ContactInput) =>
+    request<{ id: string }>('PUT', `${c(id)}/people/${person}`, { details }),
+  removePerson: (id: string, person: string) => request('DELETE', `${c(id)}/people/${person}`, {}),
 
-export const playDemo = () => send('/demo', {});
+  workflows: (id: string) => request<WorkflowView[]>('GET', `${c(id)}/workflows`),
+  draft: (id: string, prompt: string, workflowId: string | null, signal: AbortSignal) =>
+    request<DraftResponse>('POST', `${c(id)}/workflows/draft`, { prompt, workflowId }, signal),
+  saveWorkflow: (id: string, input: { name: string; prompt: string; plan: CarePlan; workflowId: string | null }) =>
+    request<{ id: string }>('POST', `${c(id)}/workflows`, input),
+  setWorkflow: (id: string, workflow: string, enabled: boolean) => request('PATCH', `${c(id)}/workflows/${workflow}`, { enabled }),
+  deleteWorkflow: (id: string, workflow: string) => request('DELETE', `${c(id)}/workflows/${workflow}`, {}),
 
-/** The private link carries the key after "#". Trade it for a cookie and take it out of the address bar. */
-export async function signInFromLink(): Promise<void> {
-  const key = /^#key=(.+)$/.exec(location.hash)?.[1];
-  if (!key) return;
-  history.replaceState(null, '', location.pathname);
-  await send('/sign-in', { key });
+  activity: (id: string) => request<ActivityView>('GET', `${c(id)}/activity`),
+  markDone: (id: string, run: string) => request('POST', `${c(id)}/runs/${run}/done`, {}),
+};
+
+let signingIn: Promise<void> | null = null;
+
+/** The private link carries the key after "#key=". Trade it for a cookie, once, and take it out of the address bar. */
+export function signInFromLink(): Promise<void> {
+  signingIn ??= (async () => {
+    const key = /^#key=(.+)$/.exec(location.hash)?.[1];
+    if (!key) return;
+    history.replaceState(null, '', `${location.pathname}#/`);
+    await request('POST', '/sign-in', { key });
+  })();
+  return signingIn;
 }
+
+export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : 'Something went wrong.');
