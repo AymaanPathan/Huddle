@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import twilio from 'twilio';
-import type { CareEngine, Incident } from '../care/engine.js';
+import type { Incident } from '../care/engine.js';
+import type { Circle, CircleHub } from '../circles/hub.js';
 import { config } from '../config.js';
 import { phrases, VOICE } from '../care/phrases.js';
 import type { Language } from '../care/phrases.js';
 import { findContact } from '../family/family.js';
-import type { Family } from '../family/family.js';
 import type { VoiceWebhookBody } from '../types/twilio.js';
 import { conferenceName, queryText, sendTwiml } from './twiml.js';
 
@@ -16,25 +16,29 @@ type VoiceResponse = InstanceType<typeof VoiceResponse>;
 type FamilyRequest = Request<unknown, unknown, Partial<VoiceWebhookBody & { Digits: string }>>;
 
 /** Calls with the family: press 1 to take charge, hear the briefing, join the parent. */
-export function createFamilyRouter(family: Family, engine: CareEngine): Router {
+export function createFamilyRouter(hub: CircleHub): Router {
   const router = Router();
+  const circleOf = (req: FamilyRequest): Circle | undefined => hub.get(queryText(req, 'circle'));
   // Read each time: the family can change these details on the web page.
-  const parentName = (): string => family.parent.address;
-  const languageOf = (req: FamilyRequest): Language => findContact(family, queryText(req, 'contact'))?.language ?? 'en';
+  const parentName = (req: FamilyRequest): string => circleOf(req)?.family.parent.address ?? '';
+  const languageOf = (req: FamilyRequest): Language => {
+    const circle = circleOf(req);
+    return (circle && findContact(circle.family, queryText(req, 'contact'))?.language) ?? 'en';
+  };
   const link = (path: string, req: FamilyRequest): string => {
-    const query = new URLSearchParams({ incident: queryText(req, 'incident'), contact: queryText(req, 'contact') });
+    const query = new URLSearchParams({ circle: queryText(req, 'circle'), incident: queryText(req, 'incident'), contact: queryText(req, 'contact') });
     return `${config.publicUrl}/family/${path}?${query.toString()}`;
   };
 
   router.post('/answer', (req: FamilyRequest, res: Response) => {
-    const incident = engine.incident(queryText(req, 'incident'));
+    const incident = circleOf(req)?.engine.incident(queryText(req, 'incident'));
     if (incident?.status !== 'ringing') {
-      sendTwiml(res, alreadyHandled(incident, languageOf(req)));
+      sendTwiml(res, alreadyHandled(req, incident));
       return;
     }
 
     const language = languageOf(req);
-    const question = phrases.question(incident, parentName(), language);
+    const question = phrases.question(incident, parentName(req), language);
     const response = new VoiceResponse();
     // Pressing a key also proves this is a person and not voicemail.
     for (let i = 0; i < 2; i++) {
@@ -52,10 +56,11 @@ export function createFamilyRouter(family: Family, engine: CareEngine): Router {
       sendTwiml(res, response);
       return;
     }
-    const claimed = engine.claim(incidentId, queryText(req, 'contact'));
-    const incident = engine.incident(incidentId);
+    const engine = circleOf(req)?.engine;
+    const claimed = engine?.claim(incidentId, queryText(req, 'contact')) ?? false;
+    const incident = engine?.incident(incidentId);
     if (!claimed || !incident) {
-      sendTwiml(res, alreadyHandled(incident, languageOf(req)));
+      sendTwiml(res, alreadyHandled(req, incident));
       return;
     }
 
@@ -66,7 +71,7 @@ export function createFamilyRouter(family: Family, engine: CareEngine): Router {
 
   router.post('/join', (req: FamilyRequest, res: Response) => {
     const incidentId = queryText(req, 'incident');
-    engine.join(incidentId);
+    circleOf(req)?.engine.join(incidentId);
     const response = new VoiceResponse();
     response.dial().conference({ endConferenceOnExit: true, beep: 'false' }, conferenceName(incidentId));
     sendTwiml(res, response);
@@ -75,12 +80,13 @@ export function createFamilyRouter(family: Family, engine: CareEngine): Router {
   router.post('/status', (req: FamilyRequest, res: Response) => {
     res.sendStatus(204);
     const { CallSid = '', CallStatus = 'completed' } = req.body;
-    engine.contactCallEnded(queryText(req, 'incident'), queryText(req, 'contact'), CallSid, CallStatus);
+    circleOf(req)?.engine.contactCallEnded(queryText(req, 'incident'), queryText(req, 'contact'), CallSid, CallStatus);
   });
 
-  function alreadyHandled(incident: Incident | undefined, language: Language): VoiceResponse {
+  function alreadyHandled(req: FamilyRequest, incident: Incident | undefined): VoiceResponse {
+    const language = languageOf(req);
     const response = new VoiceResponse();
-    response.say(VOICE[language], phrases.alreadyHandled(incident?.claimedBy?.name, parentName(), language));
+    response.say(VOICE[language], phrases.alreadyHandled(incident?.claimedBy?.name, parentName(req), language));
     return response;
   }
 

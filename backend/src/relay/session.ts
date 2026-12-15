@@ -3,16 +3,13 @@ import { CallAgent } from '../ai/agent.js';
 import type { AiProvider } from '../ai/providers/types.js';
 import { spokenLanguage } from '../ai/safetyNet.js';
 import type { SpokenLanguage } from '../ai/tools.js';
-import type { CareEngine } from '../care/engine.js';
-import type { Family } from '../family/family.js';
-import type { Timeline } from '../timeline.js';
+import type { Circle, CircleHub } from '../circles/hub.js';
+import { emptyFamily } from '../family/family.js';
 import type { RelayInbound, RelayOutbound } from '../types/twilio.js';
 
 export interface RelayDependencies {
   provider: AiProvider;
-  family: Family;
-  engine: CareEngine;
-  timeline: Timeline;
+  hub: CircleHub;
 }
 
 const RELAY_LANGUAGE = { hi: 'hi-IN', en: 'en-US' } as const;
@@ -34,8 +31,10 @@ const NOT_REGISTERED = {
  * Handles one ConversationRelay WebSocket: Twilio sends us what the caller
  * said (already transcribed) and we stream back text for it to speak.
  */
-export function handleRelaySession(ws: WebSocket, { provider, family, engine, timeline }: RelayDependencies): void {
+export function handleRelaySession(ws: WebSocket, { provider, hub }: RelayDependencies): void {
   let agent: CallAgent | null = null;
+  /** The circle this call belongs to. Null for a number no circle looks after. */
+  let circle: Circle | null = null;
   let callSid = 'unknown';
   let language: SpokenLanguage = 'hi';
   let leaving = false;
@@ -52,7 +51,7 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine, ti
   };
   /** Only the parent's own calls are kept, for the family to read. */
   const remember = (speaker: 'parent' | 'huddle', text: string): void => {
-    if (isRegistered && text.trim()) timeline.said(callSid, speaker, text.trim());
+    if (isRegistered && text.trim()) circle?.timeline.said(callSid, speaker, text.trim());
   };
   const speak = (token: string): void => {
     quietSince = Math.max(quietSince, Date.now()) + token.length * MS_PER_CHARACTER;
@@ -73,22 +72,24 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine, ti
   };
 
   const keepCompany = setInterval(() => {
-    if (leaving || !engine.isRinging(callSid) || Date.now() - quietSince < QUIET_MS) return;
+    if (leaving || !circle?.engine.isRinging(callSid) || Date.now() - quietSince < QUIET_MS) return;
     const line = COMFORT[comforted++ % COMFORT.length];
     if (line) say(line);
   }, 2000);
 
   const onSetup = (message: Extract<RelayInbound, { type: 'setup' }>): void => {
     callSid = message.callSid;
-    const { isParent, greeting = '', language: startLanguage } = message.customParameters ?? {};
-    isRegistered = isParent === 'true';
+    const { isParent, greeting = '', language: startLanguage, circle: circleId = '' } = message.customParameters ?? {};
+    const current = hub.get(circleId) ?? null;
+    circle = current;
+    isRegistered = isParent === 'true' && current !== null;
     language = startLanguage === 'en-US' ? 'en' : 'hi';
     quietSince = Date.now() + greeting.length * MS_PER_CHARACTER;
     log(`connected to the AI${isRegistered ? '' : ' (unregistered caller: the family will not be called)'}`);
 
     remember('huddle', greeting);
-    if (isRegistered) {
-      engine.parentConnected(callSid, {
+    if (isRegistered && current) {
+      current.engine.parentConnected(callSid, {
         say,
         moveToConference: (incidentId) => {
           leaving = true;
@@ -100,13 +101,13 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine, ti
 
     agent = new CallAgent({
       callSid,
-      family,
+      family: current?.family ?? emptyFamily(),
       isParent: isRegistered,
       greeting,
       provider,
       onSituation: (situation) => {
         language = situation.language;
-        if (isRegistered) return engine.report(callSid, situation);
+        if (isRegistered && current) return current.engine.report(callSid, situation);
         log(`unregistered caller reported ${situation.category}: ${situation.summary}`);
         return NOT_REGISTERED;
       },
@@ -177,8 +178,8 @@ export function handleRelaySession(ws: WebSocket, { provider, family, engine, ti
   ws.on('close', () => {
     clearInterval(keepCompany);
     agent?.interrupt();
-    engine.parentDisconnected(callSid);
-    if (isRegistered && !leaving) timeline.record('call', `The call with ${family.parent.address} ended`);
+    circle?.engine.parentDisconnected(callSid);
+    if (isRegistered && !leaving) circle?.timeline.record('call', `The call with ${circle.family.parent.address} ended`);
     log('left the AI');
   });
 

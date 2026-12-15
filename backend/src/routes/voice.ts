@@ -3,12 +3,10 @@ import type { Request, Response } from 'express';
 import twilio from 'twilio';
 import { z } from 'zod';
 import { BACK_WITH_AI_GREETING, welcomeGreeting } from '../ai/prompts.js';
-import type { CareEngine } from '../care/engine.js';
+import type { Circle, CircleHub } from '../circles/hub.js';
 import { config, relayUrl } from '../config.js';
 import type { CallLanguage } from '../config.js';
-import type { Family } from '../family/family.js';
-import type { TwilioPhone } from '../phone/twilioPhone.js';
-import type { Timeline } from '../timeline.js';
+import { emptyFamily } from '../family/family.js';
 import type { RelayEndedBody, VoiceWebhookBody } from '../types/twilio.js';
 import { conferenceName, queryText, sendTwiml } from './twiml.js';
 
@@ -25,45 +23,40 @@ const CALL_BACK_TRIES = 2;
 /** Longer than one try takes. If Twilio's status never arrives, missed calls work again after this. */
 const CALL_BACK_EXPIRES_MS = 60_000;
 
-interface Dependencies {
-  family: Family;
-  engine: CareEngine;
-  phone: Pick<TwilioPhone, 'callParent'>;
-  timeline: Timeline;
-}
-
-/** Calls with the parent. */
-export function createVoiceRouter({ family, engine, phone, timeline }: Dependencies): Router {
+/** Calls with the parent. Each call says which circle it belongs to, except the parent's own missed call. */
+export function createVoiceRouter(hub: CircleHub): Router {
   const router = Router();
-  // Read each time: the family can change these details on the web page.
-  const parentName = (): string => family.parent.address;
-  let callingBackUntil = 0;
+  /** Per circle: while Huddle is calling back, more missed calls are ignored. */
+  const callingBackUntil = new Map<string, number>();
+  const circleOf = (req: VoiceRequest): Circle | undefined => hub.get(queryText(req, 'circle'));
+  const name = (circle: Circle): string => circle.family.parent.address;
 
-  const callBack = (attempt: number): void => {
-    callingBackUntil = Date.now() + CALL_BACK_EXPIRES_MS;
+  const callBack = (circle: Circle, attempt: number): void => {
+    callingBackUntil.set(circle.id, Date.now() + CALL_BACK_EXPIRES_MS);
     setTimeout(() => {
-      timeline.record('call', `Calling ${parentName()} back (try ${String(attempt)} of ${String(CALL_BACK_TRIES)})`);
-      phone.callParent(attempt).catch((err: unknown) => {
-        timeline.record('problem', `Couldn't call ${parentName()}: ${err instanceof Error ? err.message : String(err)}`);
-        callBackFailed(attempt);
+      circle.timeline.record('call', `Calling ${name(circle)} back (try ${String(attempt)} of ${String(CALL_BACK_TRIES)})`);
+      circle.phone.callParent({ attempt }).catch((err: unknown) => {
+        circle.timeline.record('problem', `Couldn't call ${name(circle)}: ${err instanceof Error ? err.message : String(err)}`);
+        callBackFailed(circle, attempt);
       });
     }, CALL_BACK_AFTER_MS);
   };
 
-  const callBackFailed = (attempt: number): void => {
+  const callBackFailed = (circle: Circle, attempt: number): void => {
     if (attempt < CALL_BACK_TRIES) {
-      callBack(attempt + 1);
+      callBack(circle, attempt + 1);
       return;
     }
-    callingBackUntil = 0;
-    engine.parentUnreachable(`${parentName()} gave Huddle a missed call, but didn't answer when it called back twice.`);
+    callingBackUntil.delete(circle.id);
+    circle.engine.parentUnreachable(`${name(circle)} gave Huddle a missed call, but didn't answer when it called back twice.`);
   };
 
   // Someone called the Huddle number.
   router.post('/incoming', (req: VoiceRequest, res: Response) => {
-    if (!family.parent.phone || req.body.From !== family.parent.phone) {
-      timeline.record('call', 'Incoming call from an unregistered number');
-      sendTwiml(res, talkToAi(false));
+    const circle = hub.byParentPhone(req.body.From ?? '');
+    if (!circle) {
+      console.log('Incoming call from a number no circle looks after');
+      sendTwiml(res, talkToAi(null, false));
       return;
     }
 
@@ -71,32 +64,45 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
     const response = new VoiceResponse();
     response.reject({ reason: 'busy' });
     sendTwiml(res, response);
-    if (Date.now() < callingBackUntil || engine.parentIsOnCall()) return;
-    timeline.record('call', `Missed call from ${parentName()}`);
-    callBack(1);
+    if (Date.now() < (callingBackUntil.get(circle.id) ?? 0) || circle.engine.parentIsOnCall()) return;
+    circle.timeline.record('call', `Missed call from ${name(circle)}`);
+    callBack(circle, 1);
   });
 
   // Someone answered a call from Huddle that should go to the AI.
   router.post('/talk', (req: VoiceRequest, res: Response) => {
-    const isParent = family.parent.phone !== '' && req.body.To === family.parent.phone;
-    if (isParent) timeline.record('call', `${parentName()} answered and is talking to the AI`);
-    sendTwiml(res, talkToAi(isParent));
+    const circle = circleOf(req);
+    const isParent = circle !== undefined && circle.family.parent.phone !== '' && req.body.To === circle.family.parent.phone;
+    if (!circle || !isParent) {
+      sendTwiml(res, talkToAi(circle ?? null, false));
+      return;
+    }
+    const run = queryText(req, 'run');
+    circle.timeline.record('call', `${name(circle)} answered and is talking to the AI`, run || null);
+    const language = circle.family.parent.language;
+    sendTwiml(res, talkToAi(circle, true, run ? (circle.scheduler.greeting(run, language) ?? undefined) : undefined));
   });
 
   router.post('/callback-status', (req: VoiceRequest, res: Response) => {
     res.sendStatus(204);
-    if (req.body.CallStatus === 'completed') callingBackUntil = 0;
-    else callBackFailed(Number(queryText(req, 'attempt')));
+    const circle = circleOf(req);
+    if (!circle) return;
+    const status = req.body.CallStatus ?? 'failed';
+    const run = queryText(req, 'run');
+    if (run) circle.scheduler.ended(run, status);
+    else if (status === 'completed') callingBackUntil.delete(circle.id);
+    else callBackFailed(circle, Number(queryText(req, 'attempt')));
   });
 
   // The AI conversation ended: the parent is being joined to a family member, or hung up.
   router.post('/relay-ended', (req: RelayEndedRequest, res: Response) => {
+    const circle = circleOf(req);
     const { SessionStatus, ErrorCode, ErrorMessage, HandoffData, CallStatus } = req.body;
-    if (ErrorCode) timeline.record('problem', `AI call error ${ErrorCode}: ${ErrorMessage ?? ''}`);
+    if (ErrorCode) circle?.timeline.record('problem', `AI call error ${ErrorCode}: ${ErrorMessage ?? ''}`);
 
     const handoff = parseHandoff(HandoffData);
-    if (handoff) {
-      sendTwiml(res, joinFamily(handoff.incidentId, handoff.language));
+    if (circle && handoff) {
+      sendTwiml(res, joinFamily(circle, handoff.incidentId, handoff.language));
       return;
     }
 
@@ -112,27 +118,33 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
 
   // The parent wasn't on the line, so Huddle called him, and he answered.
   router.post('/join', (req: VoiceRequest, res: Response) => {
+    const circle = circleOf(req);
     const incidentId = queryText(req, 'incident');
-    timeline.record('connected', `${parentName()} answered the call`, incidentId);
-    sendTwiml(res, joinFamily(incidentId, 'hi'));
+    if (!circle) {
+      sendTwiml(res, new VoiceResponse());
+      return;
+    }
+    circle.timeline.record('connected', `${name(circle)} answered the call`, incidentId);
+    sendTwiml(res, joinFamily(circle, incidentId, 'hi'));
   });
 
   router.post('/join-status', (req: VoiceRequest, res: Response) => {
     res.sendStatus(204);
-    if (req.body.CallStatus !== 'completed') engine.parentDidNotJoin(queryText(req, 'incident'));
+    if (req.body.CallStatus !== 'completed') circleOf(req)?.engine.parentDidNotJoin(queryText(req, 'incident'));
   });
 
   // The family member left. If the parent is still there, the AI takes over again.
   router.post('/after-conference', (req: VoiceRequest, res: Response) => {
-    engine.close(queryText(req, 'incident'));
-    const stillThere = req.body.CallStatus === 'in-progress';
-    sendTwiml(res, stillThere ? talkToAi(true, BACK_WITH_AI_GREETING) : new VoiceResponse());
+    const circle = circleOf(req);
+    circle?.engine.close(queryText(req, 'incident'));
+    const stillThere = circle !== undefined && req.body.CallStatus === 'in-progress';
+    sendTwiml(res, stillThere ? talkToAi(circle, true, BACK_WITH_AI_GREETING) : new VoiceResponse());
   });
 
-  function joinFamily(incidentId: string, language: 'hi' | 'en'): VoiceResponse {
-    const incident = engine.incident(incidentId);
+  function joinFamily(circle: Circle, incidentId: string, language: 'hi' | 'en'): VoiceResponse {
+    const incident = circle.engine.incident(incidentId);
     // The helper hung up in the last second: go back to the AI, not to an empty call.
-    if (incident?.status !== 'connected') return talkToAi(true, BACK_WITH_AI_GREETING);
+    if (incident?.status !== 'connected') return talkToAi(circle, true, BACK_WITH_AI_GREETING);
 
     const helper = incident.claimedBy?.name ?? 'Family';
     const response = new VoiceResponse();
@@ -140,7 +152,7 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
       { voice: 'Polly.Aditi', language: language === 'hi' ? 'hi-IN' : 'en-IN' },
       language === 'hi' ? `${helper} फ़ोन पर हैं। मैं आपको जोड़ रही हूँ।` : `${helper} is on the line. Connecting you now.`,
     );
-    const query = new URLSearchParams({ incident: incidentId }).toString();
+    const query = new URLSearchParams({ circle: circle.id, incident: incidentId }).toString();
     response
       .dial({ action: `${config.publicUrl}/voice/after-conference?${query}` })
       .conference({ endConferenceOnExit: true, beep: 'false' }, conferenceName(incidentId));
@@ -148,30 +160,33 @@ export function createVoiceRouter({ family, engine, phone, timeline }: Dependenc
   }
 
   /** The parent's own language, unless both are being recognised at once. */
-  function startLanguage(isParent: boolean): CallLanguage {
-    if (!isParent || config.voice.language === 'multi') return config.voice.language;
-    return family.parent.language === 'hi' ? 'hi-IN' : 'en-US';
+  function startLanguage(circle: Circle | null, isParent: boolean): CallLanguage {
+    if (!circle || !isParent || config.voice.language === 'multi') return config.voice.language;
+    return circle.family.parent.language === 'hi' ? 'hi-IN' : 'en-US';
   }
 
-  function talkToAi(isParent: boolean, fixedGreeting?: string): VoiceResponse {
+  function talkToAi(circle: Circle | null, isParent: boolean, fixedGreeting?: string): VoiceResponse {
     const { ttsVoice, speechModel } = config.voice;
-    const language = startLanguage(isParent);
+    const family = circle?.family ?? emptyFamily();
+    const language = startLanguage(circle, isParent);
     const greeting = fixedGreeting ?? welcomeGreeting(family, language);
     const speech = { ttsProvider: 'ElevenLabs', voice: ttsVoice, transcriptionProvider: 'Deepgram', speechModel };
 
     const response = new VoiceResponse();
-    const relay = response.connect({ action: `${config.publicUrl}/voice/relay-ended` }).conversationRelay({
+    const ended = `${config.publicUrl}/voice/relay-ended${circle ? `?${new URLSearchParams({ circle: circle.id }).toString()}` : ''}`;
+    const relay = response.connect({ action: ended }).conversationRelay({
       url: relayUrl(),
       welcomeGreeting: greeting,
       welcomeGreetingInterruptible: 'any',
       interruptible: 'any',
       language,
       ...speech,
-      hints: [parentName(), ...family.contacts.map((c) => c.name), 'Huddle'].join(','),
+      hints: [family.parent.address, ...family.contacts.map((c) => c.name), 'Huddle'].filter(Boolean).join(','),
     });
     // Both languages are set up so the AI can switch mid-call.
     if (language !== 'multi') relay.language({ code: language === 'hi-IN' ? 'en-US' : 'hi-IN', ...speech });
     relay.parameter({ name: 'isParent', value: String(isParent) });
+    relay.parameter({ name: 'circle', value: circle?.id ?? '' });
     relay.parameter({ name: 'greeting', value: greeting });
     relay.parameter({ name: 'language', value: language });
     return response;
