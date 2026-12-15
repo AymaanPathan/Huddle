@@ -20,7 +20,7 @@ function circleWith(rule: Rule) {
   let now = NINE;
   const phone = new FakePhone();
   const hub = new CircleHub({ db: openDatabase(':memory:'), phoneFor: () => phone, now: () => now });
-  const circle = hub.create('c', structuredClone(family));
+  const circle = hub.create('c', null, structuredClone(family));
   circle.workflows.save({ name: 'Morning call', prompt: 'Call Papa at 9', author: null, plan: { rules: [rule], quietHours: [] } });
   return { circle, phone, later: (minutes: number) => (now = new Date(NINE.getTime() + minutes * 60_000)) };
 }

@@ -43,7 +43,7 @@ const provider: AiProvider = {
 
 const phone = new FakePhone();
 const hub = new CircleHub({ db: openDatabase(':memory:'), phoneFor: () => phone, now: () => new Date('2027-01-12T16:00:00Z') });
-const circle = hub.create("Papa's circle", structuredClone(family));
+const circle = hub.create("Papa's circle", null, structuredClone(family));
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 app.use('/voice', verifyTwilioSignature, createVoiceRouter(hub));

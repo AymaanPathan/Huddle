@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import express from 'express';
 import type { AiProvider, Completion } from '../src/ai/providers/types.js';
+import { AccountStore } from '../src/accounts/accounts.js';
 import { CircleHub } from '../src/circles/hub.js';
 import type { ActivityView, CircleDetail, CircleSummary, DraftResponse, WorkflowView } from '../src/dashboard/types.js';
 import { openDatabase } from '../src/db.js';
@@ -20,7 +21,6 @@ Object.assign(process.env, {
 });
 const { createApiRouter } = await import('../src/routes/api.js');
 
-const KEY = 'family-secret';
 const emergency = {
   when: { trigger: 'emergency' },
   check: { days: 'any', tries: 1, minutesBetweenTries: 10 },
@@ -50,7 +50,10 @@ const hub = new CircleHub({
   now: () => new Date('2027-01-12T16:00:00Z'),
 });
 const app = express();
-app.use('/api', createApiRouter({ hub, planner, accessKey: KEY }));
+const accounts = new AccountStore(db);
+// A family from before accounts, waiting for its first owner.
+const oldCircle = hub.create('Old circle', null);
+app.use('/api', createApiRouter({ hub, planner, accounts }));
 const server = createServer(app);
 let base = '';
 
@@ -58,13 +61,22 @@ before(async () => {
   server.listen(0);
   await once(server, 'listening');
   base = `http://localhost:${String((server.address() as AddressInfo).port)}/api`;
+  headers.cookie = await signUp('Priya', 'priya@example.com');
 });
 after(() => {
   server.closeAllConnections();
   server.close();
 });
 
-const headers = { cookie: `huddle_family=${KEY}`, 'content-type': 'application/json' };
+const headers = { cookie: '', 'content-type': 'application/json' };
+const json = { 'content-type': 'application/json' };
+
+/** Signs up and returns the session cookie. */
+async function signUp(name: string, email: string, password = 'a long password'): Promise<string> {
+  const res = await fetch(`${base}/auth/sign-up`, { method: 'POST', headers: json, body: JSON.stringify({ name, email, password }) });
+  assert.equal(res.status, 200, await res.clone().text());
+  return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+}
 interface Answer {
   error?: string;
   id?: string;
@@ -109,13 +121,44 @@ const person = (name: string, phone: string, more = {}): object => ({
 let circleId = '';
 const at = (path = ''): string => `/circles/${circleId}${path}`;
 
-test('nothing can be read or changed without the private link', async () => {
-  const stranger = { cookie: 'huddle_family=wrong', 'content-type': 'application/json' };
-  for (const path of ['/circles', '/live']) assert.equal((await fetch(base + path, { headers: stranger })).status, 401);
+test('nothing can be read or changed without logging in', async () => {
+  const stranger = { cookie: 'huddle_session=wrong', 'content-type': 'application/json' };
+  for (const path of ['/circles', '/live', '/auth/me']) assert.equal((await fetch(base + path, { headers: stranger })).status, 401);
   assert.equal((await fetch(`${base}/circles`, { method: 'POST', headers: stranger, body: '{}' })).status, 401);
-  const signedIn = await fetch(`${base}/sign-in`, { method: 'POST', headers: stranger, body: JSON.stringify({ key: KEY }) });
-  assert.match(signedIn.headers.get('set-cookie') ?? '', /HttpOnly; SameSite=Strict/);
   assert.equal((await fetch(`${base}/demo`, { method: 'POST', headers })).status, 404, 'there is no demo');
+});
+
+test('anyone can sign up, log in and log out', async () => {
+  const bad = await fetch(`${base}/auth/sign-up`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'A', email: 'a@example.com', password: 'short' }) });
+  assert.match(((await bad.json()) as Answer).error ?? '', /at least 8 characters/);
+  const twice = await fetch(`${base}/auth/sign-up`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ name: 'P', email: 'PRIYA@example.com', password: 'another password' }),
+  });
+  assert.match(((await twice.json()) as Answer).error ?? '', /already an account/);
+
+  const wrong = await fetch(`${base}/auth/log-in`, { method: 'POST', headers: json, body: JSON.stringify({ email: 'priya@example.com', password: 'nope' }) });
+  assert.equal(wrong.status, 401);
+  const right = await fetch(`${base}/auth/log-in`, {
+    method: 'POST',
+    headers: json,
+    body: JSON.stringify({ email: ' Priya@Example.com ', password: 'a long password' }),
+  });
+  assert.equal(right.status, 200);
+  const cookie = right.headers.get('set-cookie') ?? '';
+  assert.match(cookie, /HttpOnly/);
+  const session = cookie.split(';')[0] ?? '';
+  const me = await fetch(`${base}/auth/me`, { headers: { cookie: session } });
+  assert.equal(((await me.json()) as { name: string }).name, 'Priya');
+
+  await fetch(`${base}/auth/log-out`, { method: 'POST', headers: { cookie: session } });
+  assert.equal((await fetch(`${base}/auth/me`, { headers: { cookie: session } })).status, 401, 'that session is over');
+  assert.equal((await fetch(`${base}/auth/me`, { headers })).status, 200, 'other sessions still work');
+});
+
+test('the first account gets the circle from before accounts', () => {
+  assert.equal(hub.get(oldCircle.id)?.ownerId, accounts.logIn('priya@example.com', 'a long password')?.id);
 });
 
 test('a circle is made, then the person it looks after, then the people who help', async () => {
@@ -131,7 +174,7 @@ test('a circle is made, then the person it looks after, then the people who help
   assert.deepEqual(body.setup, { info: true, people: true, workflows: false });
   assert.equal(body.people[1]?.job, 'Brings medicines');
   const list = await read<CircleSummary[]>('/circles');
-  assert.equal(list[0]?.parent?.address, 'Ramesh-ji');
+  assert.equal(list.find((c) => c.id === circleId)?.parent?.address, 'Ramesh-ji');
 });
 
 test('full phone numbers never reach the page', async () => {
@@ -172,7 +215,7 @@ test('a workflow is written in English, checked, saved, and can be turned off', 
   assert.equal((await call('POST', at('/workflows'), { name: second.title, prompt: 'Bills go to Priya', plan: second.plan })).status, 200);
 
   const list = await read<WorkflowView[]>(at('/workflows'));
-  assert.deepEqual(list.map((w) => [w.name, w.enabled, w.author]), [['Falls', true, 'Priya'], ['Bills', true, null]]);
+  assert.deepEqual(list.map((w) => [w.name, w.enabled, w.author]), [['Falls', true, 'Priya'], ['Bills', true, 'Priya']]);
 
   assert.equal((await call('PATCH', at(`/workflows/${workflowId}`), { enabled: false })).status, 200);
   assert.equal(hub.get(circleId)?.workflows.current().rules.find((r) => r.when.trigger === 'emergency')?.do.ring[0]?.contacts.length, 2, 'the safety net rings everyone');
@@ -230,4 +273,21 @@ test('circles are saved, and come back after a restart', () => {
   assert.deepEqual(circle.family.contacts.map((c) => c.id), ['priya']);
   assert.equal(circle.workflows.list().length, 2);
   assert.equal(circle.huddles.latest(10).length, 1);
+  assert.equal(again.get(oldCircle.id)?.family.parent.name, '', 'a circle with nothing filled in yet loads too');
+});
+
+test('each family sees only its own circles', async () => {
+  const other = { cookie: await signUp('Arjun', 'arjun@example.com'), 'content-type': 'application/json' };
+  const theirs = (await fetch(`${base}/circles`, { headers: other }).then((r) => r.json())) as CircleSummary[];
+  assert.deepEqual(theirs, [], 'a new account starts empty, and does not get anyone else’s old circle');
+  for (const path of [at(), at('/workflows'), at('/activity')]) {
+    assert.equal((await fetch(base + path, { headers: other })).status, 404);
+  }
+  const rename = await fetch(base + at(), { method: 'PATCH', headers: other, body: JSON.stringify({ name: 'Mine now' }) });
+  assert.equal(rename.status, 404);
+  const made = (await fetch(`${base}/circles`, { method: 'POST', headers: other, body: JSON.stringify({ name: "Ma's circle" }) }).then((r) =>
+    r.json(),
+  )) as Answer;
+  const mine = (await read<CircleSummary[]>('/circles')).map((c) => c.id);
+  assert.ok(!mine.includes(made.id ?? ''), 'Priya does not see Arjun’s circle');
 });
