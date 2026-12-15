@@ -9,9 +9,9 @@ import express from 'express';
 import twilio from 'twilio';
 import WebSocket from 'ws';
 import type { AiProvider } from '../src/ai/providers/types.js';
-import { Timeline } from '../src/timeline.js';
+import { CircleHub } from '../src/circles/hub.js';
 import { openDatabase } from '../src/db.js';
-import { family, settle, setup, situation } from './helpers.js';
+import { family, FakePhone, settle, situation } from './helpers.js';
 
 const PUBLIC_URL = 'https://huddle.test';
 const TOKEN = 'test-token';
@@ -41,24 +41,16 @@ const provider: AiProvider = {
   },
 };
 
-const t = setup({ onLine: false });
-const callBacks: number[] = [];
+const phone = new FakePhone();
+const hub = new CircleHub({ db: openDatabase(':memory:'), phoneFor: () => phone, now: () => new Date('2027-01-12T16:00:00Z') });
+const circle = hub.create("Papa's circle", structuredClone(family));
 const app = express();
 app.use(express.urlencoded({ extended: false }));
-const phone = {
-  callParent: (attempt: number): Promise<string> => {
-    callBacks.push(attempt);
-    return Promise.resolve('CAcallback');
-  },
-};
-app.use(
-  '/voice',
-  verifyTwilioSignature,
-  createVoiceRouter({ family, engine: t.engine, phone, timeline: new Timeline(openDatabase(':memory:')) }),
-);
-app.use('/family', verifyTwilioSignature, createFamilyRouter(family, t.engine));
+app.use('/voice', verifyTwilioSignature, createVoiceRouter(hub));
+app.use('/family', verifyTwilioSignature, createFamilyRouter(hub));
 const server = createServer(app);
-attachRelayServer(server, { provider, family, engine: t.engine, timeline: t.log });
+attachRelayServer(server, { provider, hub });
+const c = `circle=${circle.id}`;
 let port = 0;
 
 before(async () => {
@@ -117,9 +109,9 @@ test('a missed call is rejected and called back once; a stranger gets the AI but
   const from = { From: family.parent.phone };
   assert.match(await post('/voice/incoming', from), /<Reject reason="busy"/);
   await post('/voice/incoming', from);
-  await until(() => callBacks.length > 0);
+  await until(() => phone.parentRuns.length > 0);
   await settle();
-  assert.deepEqual(callBacks, [1]);
+  assert.deepEqual(phone.parentRuns, [{ attempt: 1 }]);
 
   const stranger = await post('/voice/incoming', { From: '+15550009999' });
   assert.match(stranger, /<ConversationRelay/);
@@ -127,20 +119,20 @@ test('a missed call is rejected and called back once; a stranger gets the AI but
 });
 
 test('fall → family rings → press 1 → briefing → both in one conference → back to the AI', async () => {
-  const twiml = await post('/voice/talk', { To: family.parent.phone });
+  const twiml = await post(`/voice/talk?${c}`, { To: family.parent.phone });
   assert.match(twiml, /name="isParent" value="true"/);
   assert.match(twiml, /<Language code="en-US"/);
 
   const { ws, received } = await connectToAi();
   ws.send(
-    JSON.stringify({ type: 'setup', callSid: 'CAdad', customParameters: { isParent: 'true', greeting: 'hi', language: 'hi-IN' } }),
+    JSON.stringify({ type: 'setup', callSid: 'CAdad', customParameters: { isParent: 'true', greeting: 'hi', language: 'hi-IN', circle: circle.id } }),
   );
   ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'मैं गिर गया', lang: 'hi-IN', last: true }));
   await until(() => received.some((m) => m.last === true));
-  assert.equal(t.phone.rung.length, 3);
+  assert.equal(phone.rung.length, 3);
 
-  const id = t.incidentId();
-  const query = (contact: string): string => `incident=${id}&contact=${contact}`;
+  const id = phone.rings.at(-1)?.incidentId ?? '';
+  const query = (contact: string): string => `${c}&incident=${id}&contact=${contact}`;
   const answer = await post(`/family/answer?${query('priya')}`);
   assert.match(answer, /Press 1 to take charge/);
   const briefing = await post(nextPath(answer, /action="([^"]+)"/), { Digits: '1' });
@@ -155,12 +147,12 @@ test('fall → family rings → press 1 → briefing → both in one conference 
   const { handoffData } = received.find((m) => m.type === 'end') as { handoffData: string };
   ws.close();
 
-  const parent = await post('/voice/relay-ended', { HandoffData: handoffData, CallStatus: 'in-progress' });
+  const parent = await post(`/voice/relay-ended?${c}`, { HandoffData: handoffData, CallStatus: 'in-progress' });
   assert.match(parent, /Priya फ़ोन पर हैं/);
   assert.match(parent, new RegExp(`>huddle-${id}</Conference>`));
-  assert.deepEqual(t.phone.texted, ['rahul', 'mehta']);
+  assert.deepEqual(phone.texted, ['rahul', 'mehta']);
 
   const back = await post(nextPath(parent, /<Dial action="([^"]+)"/), { CallStatus: 'in-progress' });
   assert.match(back, /<ConversationRelay/);
-  assert.equal(t.engine.incident(id)?.status, 'closed');
+  assert.equal(circle.engine.incident(id)?.status, 'closed');
 });

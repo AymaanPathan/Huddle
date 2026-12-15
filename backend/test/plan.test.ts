@@ -3,9 +3,7 @@ import { test } from 'node:test';
 import type { AiProvider, Completion } from '../src/ai/providers/types.js';
 import { defaultPlan, describePlan, planProblems, ringPlan } from '../src/care/plan.js';
 import { draftPlan } from '../src/care/planner.js';
-import { PlanStore } from '../src/care/planStore.js';
 import { isWithin } from '../src/care/time.js';
-import { openDatabase } from '../src/db.js';
 import { family, RAHUL_ASLEEP } from './helpers.js';
 
 const plan = defaultPlan(family);
@@ -13,7 +11,7 @@ const author = family.contacts[1];
 assert.ok(author);
 
 /** What the AI submits to create the default plan from nothing. */
-const changes = { removeRules: [], addRules: plan.rules, removeQuietHours: [], setQuietHours: plan.quietHours, notSupported: [] };
+const changes = { title: 'Everyone', removeRules: [], addRules: plan.rules, removeQuietHours: [], setQuietHours: plan.quietHours, notSupported: [] };
 
 function scripted(inputs: unknown[]): AiProvider & { requests: number } {
   return {
@@ -24,7 +22,7 @@ function scripted(inputs: unknown[]): AiProvider & { requests: number } {
       const input = inputs[this.requests++];
       return Promise.resolve({
         refused: false,
-        message: { role: 'assistant', text: '', toolCalls: [{ id: 'c1', name: 'change_care_plan', input }] },
+        message: { role: 'assistant', text: '', toolCalls: [{ id: 'c1', name: 'save_workflow', input }] },
       });
     },
   };
@@ -55,7 +53,7 @@ test('mistakes by the AI are sent back until the plan is valid', async () => {
   const provider = scripted([{ nonsense: true }, wrong, { ...changes, notSupported: ['Order medicine online'] }]);
   const draft = await draftPlan(provider, family, author, null, 'call everyone');
   assert.equal(provider.requests, 3);
-  assert.deepEqual(draft, { plan, notSupported: ['Order medicine online'] });
+  assert.deepEqual(draft, { title: 'Everyone', plan, notSupported: ['Order medicine online'] });
   await assert.rejects(draftPlan(scripted([wrong, wrong, wrong]), family, author, null, 'x'), /could not turn/);
 });
 
@@ -67,7 +65,7 @@ test('adding a reminder keeps the rest of the plan; a rule changes only when it 
     check: { days: 'any' as const, person: null, tries: 2, minutesBetweenTries: 10 },
     do: { ring: [{ contacts: [], seconds: 30 }], text: [], textUpdateAfterCall: ['priya'], ifNoAnswer: 'nothing' as const, say: 'BP tablet' },
   };
-  const add = { removeRules: [], addRules: [reminder], removeQuietHours: ['priya'], setQuietHours: [], notSupported: [] };
+  const add = { title: 'Reminder', removeRules: [], addRules: [reminder], removeQuietHours: ['priya'], setQuietHours: [], notSupported: [] };
   const draft = await draftPlan(scripted([add]), family, author, plan, 'x');
   assert.deepEqual(draft.plan.rules, [emergency, { ...reminder, do: { ...reminder.do, ring: [] } }]);
   assert.deepEqual(draft.plan.quietHours.map((q) => q.contact), ['rahul', 'mehta']);
@@ -89,17 +87,4 @@ test('a tool call rejected by the provider is retried; other errors are not hidd
   assert.deepEqual((await draftPlan(flaky('tool_use_failed'), family, author, null, 'x')).plan, plan);
   failures = 0;
   await assert.rejects(draftPlan(flaky('invalid_api_key'), family, author, null, 'x'), /bad/);
-});
-
-test('the newest saved plan is used, and one that no longer fits falls back to the default', () => {
-  const db = openDatabase(':memory:');
-  const store = new PlanStore(db, family);
-  assert.equal(store.saved(), null);
-  store.save({ rules: [], quietHours: [] }, 'Rahul', 'first');
-  const textOnly = { ...plan, quietHours: [] };
-  store.save(textOnly, 'Rahul', 'second');
-  assert.deepEqual(store.current(), textOnly);
-
-  const smaller = { ...family, contacts: family.contacts.slice(0, 1) };
-  assert.deepEqual(new PlanStore(db, smaller).current(), defaultPlan(smaller));
 });

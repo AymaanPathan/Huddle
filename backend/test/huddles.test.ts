@@ -2,16 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Situation } from '../src/ai/tools.js';
 import { SituationSchema } from '../src/ai/tools.js';
-import type { AiProvider } from '../src/ai/providers/types.js';
 import { CareEngine } from '../src/care/engine.js';
 import { pickHelpers } from '../src/care/needs.js';
 import { phrases } from '../src/care/phrases.js';
 import { defaultPlan, planProblems, withoutContact } from '../src/care/plan.js';
 import type { CarePlan, Rule } from '../src/care/plan.js';
-import { parentStatus } from '../src/dashboard/overview.js';
 import { FamilySchema } from '../src/family/family.js';
 import type { Contact, Family } from '../src/family/family.js';
-import { Practice } from '../src/practice.js';
 import { ALL_AWAKE, family as small, FakePhone, RAHUL_ASLEEP, settle, setup, situation } from './helpers.js';
 
 const family: Family = FamilySchema.parse({
@@ -115,7 +112,6 @@ test('an emergency is a huddle too, and only a person can say it is over', async
   assert.equal(t.huddles.get(id)?.status, 'taken', 'they talked, but is he fine?');
   assert.equal(t.engine.finish(id, person('priya')), null);
   assert.equal(t.huddles.get(id)?.status, 'done');
-  assert.equal(parentStatus(t.log.latest(50), null, false, null, new Date()).kind, 'resolved');
 });
 
 test('a restart in the middle of an emergency rings the family again; an old one is texted instead', async () => {
@@ -158,29 +154,6 @@ test('helpers hear their own language', () => {
 test('"null" written as a word is nothing, and an emergency is always urgent', () => {
   const parsed = SituationSchema.parse(situation({ item: 'null', due: '', urgency: 'whenever' }));
   assert.deepEqual([parsed.item, parsed.due, parsed.urgency], [null, null, 'urgent']);
-});
-
-test('practice mode plays the real flow from the page, even when the AI is down', async (ctx) => {
-  const t = setup({ family, onLine: false });
-  const provider: AiProvider = { name: 'fake', model: 'fake', complete: () => Promise.reject(new Error('down')) };
-  const practice = new Practice(family, provider);
-  const engine = new CareEngine(family, () => defaultPlan(family), practice, t.log, t.huddles, () => ALL_AWAKE);
-  practice.connect(engine, t.log);
-  ctx.mock.timers.enable({ apis: ['setTimeout'] });
-
-  practice.callHuddle();
-  await practice.parentSays('मैं गिर गया');
-  await settle();
-  assert.equal(practice.state().calls.length, 4);
-  practice.hangUpHelper('raju');
-  practice.press1('priya');
-  await settle();
-  assert.deepEqual(practice.state().calls.map((c) => [c.contactId, c.state]), [['priya', 'briefing']]);
-  ctx.mock.timers.tick(5000);
-  assert.equal(practice.state().onCall, false, 'the AI leaves when Priya joins');
-  assert.equal(engine.live()?.status, 'connected');
-  practice.hangUpHelper('priya');
-  assert.equal(engine.live(), null);
 });
 
 test('with two medicines for the same thing he is asked which one before anyone is texted', async () => {

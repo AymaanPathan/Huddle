@@ -2,6 +2,7 @@ import type { Situation } from '../src/ai/tools.js';
 import type { ParentLine, Phone } from '../src/care/engine.js';
 import { CareEngine } from '../src/care/engine.js';
 import { defaultPlan } from '../src/care/plan.js';
+import type { ParentCall } from '../src/care/scheduler.js';
 import type { CarePlan } from '../src/care/plan.js';
 import { openDatabase } from '../src/db.js';
 import { FamilySchema } from '../src/family/family.js';
@@ -35,6 +36,13 @@ export class FakePhone implements Phone {
   readonly parentCalls: string[] = [];
   readonly warnings: { callId: string; text: string }[] = [];
   readonly failFor = new Set<string>();
+  /** Calls to the parent that Huddle started itself: call-backs, check-ins, reminders. */
+  readonly parentRuns: ParentCall[] = [];
+
+  callParent(call: ParentCall): Promise<string> {
+    this.parentRuns.push(call);
+    return Promise.resolve(`CA-parent-${String(this.parentRuns.length)}`);
+  }
 
   ringContact(incidentId: string, contact: Contact): Promise<string> {
     if (this.failFor.has(contact.id)) return Promise.reject(new Error('number not reachable'));
@@ -92,8 +100,8 @@ export function setup(options: { plan?: CarePlan; at?: Date; onLine?: boolean; f
   const db = openDatabase(':memory:');
   const phone = new FakePhone();
   const line = new FakeLine();
-  const log = new Timeline(db);
-  const huddles = new HuddleStore(db, () => options.at ?? ALL_AWAKE);
+  const log = new Timeline(db, 'c1');
+  const huddles = new HuddleStore(db, 'c1', () => options.at ?? ALL_AWAKE);
   const engine = new CareEngine(
     members,
     () => options.plan ?? defaultPlan(members),
