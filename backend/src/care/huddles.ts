@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { normalise } from '../family/family.js';
 import type { Need } from './needs.js';
 
-export type HuddleType = 'emergency' | 'medical' | 'talk' | Need;
+export type HuddleType = 'emergency' | 'medical' | 'talk' | 'check_in' | 'reminder' | Need;
 export type HuddleUrgency = 'urgent' | 'today' | 'whenever';
 
 /**
@@ -33,22 +33,25 @@ export interface Huddle {
   /** Contact ids who can help, best first. */
   helpers: string[];
   callSid: string | null;
+  /** The workflow that ran, or null when Huddle used its built-in rule. */
+  workflow: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type NewHuddle = Omit<Huddle, 'id' | 'createdAt' | 'updatedAt'>;
+export type NewHuddle = Omit<Huddle, 'id' | 'createdAt' | 'updatedAt' | 'workflow'> & { workflow?: Huddle['workflow'] };
 
 /** Every huddle, saved as it changes, so a restart never loses one. */
 export class HuddleStore {
   constructor(
     private readonly db: DatabaseSync,
+    private readonly circleId: string,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
   open(input: NewHuddle): Huddle {
     const at = this.now().toISOString();
-    const huddle: Huddle = { ...input, id: randomUUID(), createdAt: at, updatedAt: at };
+    const huddle: Huddle = { workflow: null, ...input, id: randomUUID(), createdAt: at, updatedAt: at };
     this.write(huddle);
     return huddle;
   }
@@ -62,18 +65,22 @@ export class HuddleStore {
   }
 
   get(id: string): Huddle | null {
-    const row = this.db.prepare('SELECT data FROM huddles WHERE id = ?').get(id);
-    return row ? (JSON.parse(String(row.data)) as Huddle) : null;
+    const row = this.db.prepare('SELECT data FROM huddles WHERE id = ? AND circle_id = ?').get(id, this.circleId);
+    return row ? read(row.data) : null;
   }
 
   /** Newest first. */
   unfinished(): Huddle[] {
-    return this.list("SELECT data FROM huddles WHERE status NOT IN ('done', 'cancelled') ORDER BY created_at DESC, rowid DESC");
+    return this.list("SELECT data FROM huddles WHERE circle_id = ? AND status NOT IN ('done', 'cancelled') ORDER BY created_at DESC, rowid DESC");
   }
 
-  /** Newest first. */
-  finishedSince(at: Date): Huddle[] {
-    return this.list("SELECT data FROM huddles WHERE status = 'done' AND updated_at >= ? ORDER BY updated_at DESC", at.toISOString());
+  /** Every run, newest first. */
+  latest(limit: number): Huddle[] {
+    return this.list('SELECT data FROM huddles WHERE circle_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', limit);
+  }
+
+  forget(): void {
+    this.db.prepare('DELETE FROM huddles WHERE circle_id = ?').run(this.circleId);
   }
 
   /** The same need, asked for again. Within one call, details may still be missing from either. */
@@ -85,13 +92,22 @@ export class HuddleStore {
     });
   }
 
-  private list(sql: string, ...values: string[]): Huddle[] {
-    return this.db.prepare(sql).all(...values).map((row) => JSON.parse(String(row.data)) as Huddle);
+  private list(sql: string, ...values: (string | number)[]): Huddle[] {
+    return this.db
+      .prepare(sql)
+      .all(this.circleId, ...values)
+      .map((row) => read(row.data));
   }
 
   private write(h: Huddle): void {
     this.db
-      .prepare('INSERT OR REPLACE INTO huddles (id, created_at, updated_at, status, data) VALUES (?, ?, ?, ?, ?)')
-      .run(h.id, h.createdAt, h.updatedAt, h.status, JSON.stringify(h));
+      .prepare('INSERT OR REPLACE INTO huddles (id, circle_id, created_at, updated_at, status, data) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(h.id, this.circleId, h.createdAt, h.updatedAt, h.status, JSON.stringify(h));
   }
+}
+
+/** Runs saved before workflows existed have no workflow field. */
+function read(data: unknown): Huddle {
+  const saved = JSON.parse(String(data)) as Omit<Huddle, 'workflow'> & Partial<Pick<Huddle, 'workflow'>>;
+  return { ...saved, workflow: saved.workflow ?? null };
 }

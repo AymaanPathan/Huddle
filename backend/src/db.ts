@@ -7,11 +7,21 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(`
-    CREATE TABLE IF NOT EXISTS care_plans (
-      id INTEGER PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS circles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
       created_at TEXT NOT NULL,
-      author TEXT NOT NULL,
-      source_text TEXT NOT NULL,
+      family TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workflows (
+      id TEXT PRIMARY KEY,
+      circle_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      name TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      author TEXT,
+      enabled INTEGER NOT NULL,
       plan TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS timeline (
@@ -37,8 +47,13 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
       data TEXT NOT NULL
     );
   `);
-  // Databases made before the dashboard existed don't have this column.
-  const columns = db.prepare('PRAGMA table_info(timeline)').all();
-  if (!columns.some((c) => c.name === 'data')) db.exec('ALTER TABLE timeline ADD COLUMN data TEXT');
+  // Older databases: one family per database, before circles existed.
+  addColumn(db, 'timeline', 'data', 'TEXT');
+  for (const table of ['timeline', 'conversation', 'huddles']) addColumn(db, table, 'circle_id', 'TEXT');
   return db;
+}
+
+function addColumn(db: DatabaseSync, table: string, column: string, type: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }

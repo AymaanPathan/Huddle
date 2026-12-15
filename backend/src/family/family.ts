@@ -1,9 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 
-// The parent and everyone who helps them. These details are private, so the
-// real file (data/family.json) is never committed. The family fills it in on
-// the web page (see familyStore.ts).
+// The person a circle looks after, and everyone who helps them. These details
+// are private: they live in the database, never in the repository.
 
 const Phone = z.union([z.literal(''), z.string().regex(/^\+[1-9]\d{7,14}$/, 'use +country format, e.g. +919876543210')]);
 const TimeZone = z.string().refine((zone) => {
@@ -32,6 +31,8 @@ export const ContactSchema = z.object({
   phone: Phone,
   language: Language.default('en'),
   skills: z.array(z.enum(SKILLS)).default([]),
+  /** Their job in the circle, in their family's words, e.g. "Brings medicines, drives to the doctor". */
+  job: z.string().trim().max(200, 'That is too long.').default(''),
 });
 
 export const ParentSchema = z.object({
@@ -59,10 +60,9 @@ export const FamilySchema = z.object({ parent: ParentSchema, contacts: z.array(C
 export type Contact = z.infer<typeof ContactSchema>;
 export type Family = z.infer<typeof FamilySchema>;
 
-export function loadFamily(path = 'data/family.json'): Family {
-  if (!existsSync(path)) {
-    throw new Error(`${path} not found. Copy family.example.json to ${path} and fill in the phone numbers.`);
-  }
+/** A family file from before circles existed. */
+export function loadFamily(path: string): Family {
+  if (!existsSync(path)) throw new Error(`${path} not found.`);
   const parsed = FamilySchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
   if (!parsed.success) throw new Error(`${path} has mistakes:\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
@@ -90,7 +90,7 @@ export function emptyFamily(): Family {
 
 /** Setup problems worth showing at startup. */
 export function familyWarnings(family: Family): string[] {
-  if (!family.parent.name) return ['Nobody is set up yet. Open the family page to add your parent.'];
+  if (!family.parent.name) return ['Nobody to look after yet. Add them on the family page.'];
   const people = [{ name: `${family.parent.address} (parent)`, phone: family.parent.phone }, ...family.contacts];
   const warnings = people.filter((p) => !p.phone).map((p) => `${p.name} has no phone number, so Huddle can't call them.`);
   const seen = new Map<string, string>();

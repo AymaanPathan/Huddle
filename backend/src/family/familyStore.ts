@@ -1,10 +1,6 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { z } from 'zod';
-import { ContactSchema, emptyFamily, FamilySchema, loadFamily, normalise, ParentSchema } from './family.js';
+import { ContactSchema, FamilySchema, normalise, ParentSchema } from './family.js';
 import type { Contact, Family } from './family.js';
-
-const FAMILY_FILE = 'data/family.json';
 
 /** Digits after the country code. A wrong number is only noticed in an emergency, so catch it here. */
 const DIGITS: Record<string, number> = { '+91': 10, '+1': 10 };
@@ -31,22 +27,23 @@ export type ContactInput = z.infer<typeof ContactInputSchema>;
 export class FamilyError extends Error {}
 
 /**
- * The family's details, editable while Huddle runs. `family` is always the same
+ * One circle's people, editable while Huddle runs. `family` is always the same
  * object, so a change here is used by the very next call.
  */
 export class FamilyStore {
-  /** With no path (demo, tests), changes are kept in memory only. */
   constructor(
     readonly family: Family,
-    private readonly path: string | null,
+    /** Saves every change. Null keeps changes in memory (tests). */
+    private readonly persist: ((family: Family) => void) | null,
+    /** Phone numbers already used as the parent of another circle. Calls are matched to circles by them. */
+    private readonly otherParents: () => string[] = () => [],
   ) {}
-
-  static open(path = FAMILY_FILE): FamilyStore {
-    return new FamilyStore(existsSync(path) ? loadFamily(path) : emptyFamily(), path);
-  }
 
   saveParent(input: ParentInput): void {
     const phone = this.phoneFor(null, input.phone, this.family.parent.phone);
+    if (phone && this.otherParents().includes(phone)) {
+      throw new FamilyError('Another circle already looks after the person with this number. Huddle tells circles apart by it.');
+    }
     this.save({ ...this.family, parent: { ...input, phone } });
   }
 
@@ -70,14 +67,9 @@ export class FamilyStore {
     this.save({ ...this.family, contacts: this.family.contacts.filter((c) => c.id !== id) });
   }
 
-  /** Written to a second file first, so a crash can't leave half a family behind. */
   private save(next: Family): void {
     const family = FamilySchema.parse(next);
-    if (this.path) {
-      mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(`${this.path}.new`, `${JSON.stringify(family, null, 2)}\n`);
-      renameSync(`${this.path}.new`, this.path);
-    }
+    this.persist?.(family);
     Object.assign(this.family, family);
   }
 
