@@ -13,77 +13,63 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 | Folder | What's in it |
 |---|---|
 | `backend/` | Node.js + Express server that handles Twilio voice webhooks |
-| `frontend/` | Family page: how the parent is doing, live, and the care workflows (React, TypeScript) |
+| `frontend/` | Family page: circles, their people, their workflows and what happened (React, TypeScript) |
 | `docs/` | Product overview |
 
-## How it runs
+## How it works
 
-There are two separate programs. Start each in its own terminal.
+Everything is organised in **circles**. A circle is one person you look after (a parent, say) and the people who help them. You can have as many circles as you need. Each circle is set up in four steps on the family page:
+
+1. **Info**: who the circle is for. Name, what Huddle calls them, phone, language, home, spare key, medicines, pharmacy and who pays.
+2. **People**: everyone who helps. Each person has an identity (name, relation, phone, language, city) and a job in the circle ("lives next door, has the spare key").
+3. **Workflows**: what Huddle should do, written in plain English. Huddle turns each one into steps, shows them to you, and runs them on real calls and texts. Make as many as you need, and turn each one on or off.
+4. **Activity**: every run of every workflow. Who was called, who said yes, what was said on the call, and how it ended.
+
+Huddle tells circles apart by the phone number of the person they look after. When that phone calls the Huddle number, that circle's workflows run.
+
+## How to start
+
+There are two separate programs. Start each in its own terminal. You need Node.js 22.13 or newer, a paid (upgraded) Twilio account with a phone number, [ngrok](https://ngrok.com/download), and an API key for at least one AI ([NVIDIA](https://build.nvidia.com), [Groq](https://console.groq.com/keys) or Claude).
 
 | | Folder | Command | Port |
 |---|---|---|---|
-| **Backend**: phone calls, AI, data | `backend/` | `npm run dev` (real calls) or `npm run demo` (pretend) | 3000 |
+| **Backend**: phone calls, AI, data | `backend/` | `npm run dev` | 3000 |
 | **Frontend**: the family page | `frontend/` | `npm run dev` | 5173, open in the browser |
 
-The family page gets its data from the backend, so start the backend first.
-
-## Try it for free (no Twilio)
-
-You need Node.js 22.13 or newer and an API key for at least one AI ([NVIDIA](https://build.nvidia.com), [Groq](https://console.groq.com/keys) or Claude).
-
-```bash
-# Terminal 1: the backend, with a pretend family and phone
-cd backend
-npm install
-cp .env.example .env.paid      # fill in at least one AI key
-npm run demo
-
-# Terminal 2: the family page
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173. Choose **Call Huddle**, type as the parent, and press 1 for the helpers. Nobody is called and nothing is saved.
-
-## Real calls
-
-You also need a paid (upgraded) Twilio account with a phone number, and [ngrok](https://ngrok.com/download).
-
-1. Fill in the Twilio keys in `backend/.env.paid`.
+1. Copy `backend/.env.example` to `backend/.env.paid`, and fill in the Twilio keys and at least one AI key.
 2. Start a tunnel and copy the `https://…ngrok-free.app` URL into `.env.paid` as `PUBLIC_URL`:
    ```bash
    ngrok http 3000
    ```
 3. Start the backend. It prints a private link for the family page:
    ```bash
-   cd backend && npm run dev
+   cd backend && npm install && npm run dev
    ```
 4. Point your Twilio number at the backend (again whenever the ngrok URL changes):
    ```bash
    npm run webhook:paid
    ```
-5. Start the family page with `npm run dev` in `frontend/`, and open the private link.
-   The **Circle** page asks for the parent first, then for everyone who can help. On **Workflows**, write what should happen in plain English, check the drawing and save it.
-6. Call your Twilio number from the parent's phone. The call is rejected (so it's free) and Huddle calls back within a few seconds.
+5. Start the family page, and open the private link:
+   ```bash
+   cd frontend && npm install && npm run dev
+   ```
+6. Make a circle and go through the four steps.
+7. Call your Twilio number from the phone you entered in step 1. The call is rejected (so it's free) and Huddle calls back within a few seconds.
 
-To test real calls cheaply, set `SEND_SMS=false` in `.env.paid`: the family page still shows each text. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
+To test cheaply, set `SEND_SMS=false` in `.env.paid`: the Activity page still shows each text. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
 
 ### Choosing the AI
 
 `AI_PROVIDER` is a list, tried in order. With `nemotron-lightning,groq`, Groq answers when NVIDIA fails or says nothing for 6 seconds, and NVIDIA is left alone for 2 minutes.
 Each AI has its own file in `backend/src/ai/providers/`: `nemotron-lightning`, `nemotron-bolt`, `glm-flash`, `groq` and `claude`.
 
-### Useful scripts
+### Useful scripts (in `backend/`)
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the backend with auto-reload |
-| `npm run plan` | Write or change the care plan in plain English |
-| `npm run demo` | Start the backend with a pretend family and phone (no Twilio cost) |
-| `npm run chat` | Talk to the phone AI by typing (no phone call, no Twilio cost) |
-| `npm run simulate` | Pretend to be Twilio and drive a full call through the local server |
-| `npm run call:paid -- +91…` | Have Twilio call your phone |
+| `npm run tunnel` | Start ngrok on port 3000 |
+| `npm run webhook:paid` | Point the Twilio number at the backend |
 | `npm test` | Run the tests (no real calls or messages) |
 | `npm run check` | Type-check, lint and test |
 | `npm run lint:fix` | Auto-fix lint issues |
@@ -92,14 +78,14 @@ Each AI has its own file in `backend/src/ai/providers/`: `nemotron-lightning`, `
 ### What happens in an emergency
 
 1. The AI understands that the parent has fallen or is unwell, and keeps talking with them.
-2. The care plan engine rings the family in the planned order. Anyone asleep in their time zone is texted instead, or called last.
+2. Huddle rings the circle in the order the workflow says. Anyone asleep in their time zone is texted instead, or called last.
 3. The first person to press 1 takes charge and hears a short briefing. The other phones stop ringing and get an SMS.
 4. The helper and the parent are joined in a Twilio Conference. If the helper leaves first, the AI comes back.
 5. If nobody answers, everyone is texted and the parent is told what to do.
 
 ### Everyday needs
 
-"BP ki dawai khatam ho gayi" becomes a saved huddle: what is needed, how urgent it is and who to ask. The best person gets one SMS with the medicine's name, the pharmacy, the address and who pays. Who is asked first comes from the family's workflow, then skills, then who lives nearby; anyone asleep comes last. It stays on the family page until someone marks it done.
+"BP ki dawai khatam ho gayi" becomes a saved huddle: what is needed, how urgent it is and who to ask. The best person gets one SMS with the medicine's name, the pharmacy, the address and who pays. Who is asked first comes from the circle's workflows, then skills, then who lives nearby; anyone asleep comes last. It stays open on the Activity page until someone marks it done.
 
 The AI only understands the situation. What the parent is told about calls, texts and 112 is fixed wording. Who gets called, and when, is decided by ordinary tested code in `backend/src/care/`.
 
