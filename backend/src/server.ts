@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
 import { createProvider } from './ai/providers/index.js';
-import { createApp, WEB_PAGE_FOLDER } from './app.js';
+import { createApp } from './app.js';
 import { config } from './config.js';
 import { loadAccessKey } from './dashboard/access.js';
 import { openDatabase } from './db.js';
@@ -29,12 +28,7 @@ server.listen(config.port, () => {
   console.log(`Public URL: ${config.publicUrl}`);
   console.log(`AI: ${provider.name} (${provider.model}), language: ${config.voice.language}`);
   console.log(`Care plan: ${plans.saved() ? 'saved by the family' : 'default, write one on the family page'}`);
-  if (existsSync(WEB_PAGE_FOLDER)) {
-    console.log('\nFamily page. These links are private, share them only with the family:');
-    console.log(`  This computer:  http://localhost:${config.port}/#key=${accessKey}`);
-    console.log(`  From far away:  ${config.publicUrl}/#key=${accessKey}\n`);
-  } else {
-    console.log('Family page: not built yet. Run `npm install` and `npm run build` in the frontend folder.');
-  }
+  console.log('\nFamily page: start it in the frontend folder with `npm run dev`, then open this private link.');
+  console.log(`Share it only with the family: http://localhost:5173/#key=${accessKey}\n`);
   for (const warning of familyWarnings(family)) console.warn(`⚠️  ${warning}`);
 });

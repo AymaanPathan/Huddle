@@ -1,7 +1,8 @@
 // The family page with a pretend family and a pretend phone. Nobody is ever
 // called or texted, and nothing is saved. Only this computer can open it.
 //
-// Usage: npm run demo, then open http://localhost:3100
+// Usage: npm run demo here, then `npm run dev` in the frontend folder, and
+// open http://localhost:5173
 // - "Call Huddle" on the page lets you talk as the parent, and press 1 for the
 //   helpers. The AI is the real one (its key comes from .env.paid).
 // - "Play an emergency" acts one out by itself.
@@ -10,7 +11,8 @@ import type { Family } from '../src/family/family.js';
 import { loadFamily } from '../src/family/family.js';
 import { FamilyStore } from '../src/family/familyStore.js';
 
-process.env.PUBLIC_URL = 'http://localhost:3100';
+const PORT = Number(process.env.DEMO_PORT ?? 3000);
+process.env.PUBLIC_URL = `http://localhost:${String(PORT)}`;
 process.env.TWILIO_ACCOUNT_SID = 'ACdemo';
 process.env.TWILIO_AUTH_TOKEN = 'demo';
 process.env.TWILIO_PHONE_NUMBER = '+15005550006';
@@ -20,7 +22,6 @@ const { createProvider } = await import('../src/ai/providers/index.js');
 const { openDatabase } = await import('../src/db.js');
 const { defaultPlan } = await import('../src/care/plan.js');
 
-const PORT = Number(process.env.DEMO_PORT ?? 3100);
 const example = loadFamily('family.example.json');
 const family: Family = {
   parent: { ...example.parent, phone: '+15555550100' },
@@ -133,6 +134,6 @@ async function playEmergency(): Promise<void> {
 }
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Huddle demo on http://localhost:${String(PORT)}`);
-  console.log('Pretend family, pretend phone: nobody is called and nothing is saved.');
+  console.log(`Huddle demo backend on port ${String(PORT)}. Pretend family, pretend phone: nobody is called and nothing is saved.`);
+  console.log('Family page: start it in the frontend folder with `npm run dev`, then open http://localhost:5173');
 });

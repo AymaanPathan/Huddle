@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import type { AiProvider } from './ai/providers/types.js';
@@ -20,7 +19,6 @@ import { createVoiceRouter } from './routes/voice.js';
 import { Timeline } from './timeline.js';
 
 /** The built web page. Run `npm run build` in frontend/ to create it. */
-export const WEB_PAGE_FOLDER = fileURLToPath(new URL('../../frontend/dist', import.meta.url));
 
 export interface AppOptions {
   familyStore: FamilyStore;
@@ -78,7 +76,6 @@ export function createApp({ familyStore, db, phone, provider, planner, accessKey
       accessKey,
     }),
   );
-  app.use(express.static(WEB_PAGE_FOLDER));
 
   const server = createServer(app);
   attachRelayServer(server, { provider, family, engine, timeline });
