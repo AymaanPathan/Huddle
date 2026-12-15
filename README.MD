@@ -16,42 +16,58 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 | `frontend/` | Family page: how the parent is doing, live, and the care workflows (React, TypeScript) |
 | `docs/` | Product overview |
 
-## Run the backend locally
+## How it runs
 
-You need Node.js 22.13 or newer, a paid (upgraded) Twilio account with a phone number, an API key for at least one AI ([NVIDIA](https://build.nvidia.com), [Groq](https://console.groq.com/keys) or Claude), and [ngrok](https://ngrok.com/download).
+There are two separate programs. Start each in its own terminal.
+
+| | Folder | Command | Port |
+|---|---|---|---|
+| **Backend**: phone calls, AI, data | `backend/` | `npm run dev` (real calls) or `npm run demo` (pretend) | 3000 |
+| **Frontend**: the family page | `frontend/` | `npm run dev` | 5173, open in the browser |
+
+The family page gets its data from the backend, so start the backend first.
+
+## Try it for free (no Twilio)
+
+You need Node.js 22.13 or newer and an API key for at least one AI ([NVIDIA](https://build.nvidia.com), [Groq](https://console.groq.com/keys) or Claude).
 
 ```bash
+# Terminal 1: the backend, with a pretend family and phone
 cd backend
 npm install
-cp .env.example .env.paid      # then fill in your Twilio and AI keys
+cp .env.example .env.paid      # fill in at least one AI key
+npm run demo
+
+# Terminal 2: the family page
+cd frontend
+npm install
+npm run dev
 ```
 
-1. Start a tunnel in one terminal and copy the `https://…ngrok-free.app` URL:
+Open http://localhost:5173. Choose **Call Huddle**, type as the parent, and press 1 for the helpers. Nobody is called and nothing is saved.
+
+## Real calls
+
+You also need a paid (upgraded) Twilio account with a phone number, and [ngrok](https://ngrok.com/download).
+
+1. Fill in the Twilio keys in `backend/.env.paid`.
+2. Start a tunnel and copy the `https://…ngrok-free.app` URL into `.env.paid` as `PUBLIC_URL`:
    ```bash
    ngrok http 3000
    ```
-2. Put that URL in `.env.paid` as `PUBLIC_URL`.
-3. Start the server in a second terminal:
+3. Start the backend. It prints a private link for the family page:
    ```bash
-   npm run dev:paid
+   cd backend && npm run dev
    ```
-4. Point your Twilio number at the server (run again whenever the ngrok URL changes):
+4. Point your Twilio number at the backend (again whenever the ngrok URL changes):
    ```bash
    npm run webhook:paid
    ```
-5. Build the family page once, then restart the server. It prints a private link for the family:
-   ```bash
-   cd ../frontend && npm install && npm run build
-   ```
-   Open the link. The **Circle** page asks for the parent first, then for everyone who can help: phone, language, city and what each is good at.
-   On **Workflows**, write what should happen in plain English, check the drawing and save it.
+5. Start the family page with `npm run dev` in `frontend/`, and open the private link.
+   The **Circle** page asks for the parent first, then for everyone who can help. On **Workflows**, write what should happen in plain English, check the drawing and save it.
 6. Call your Twilio number from the parent's phone. The call is rejected (so it's free) and Huddle calls back within a few seconds.
 
-### Test without spending Twilio credit
-
-1. `npm run demo`, then open http://localhost:3100. The family and the phone are pretend, the AI is real. Choose **Call Huddle**, type as the parent, and press 1 for the helpers.
-2. For real calls without texts, set `SEND_SMS=false` in `.env.paid`. The family page still shows each text.
-3. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
+To test real calls cheaply, set `SEND_SMS=false` in `.env.paid`: the family page still shows each text. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
 
 ### Choosing the AI
 
@@ -62,16 +78,16 @@ Each AI has its own file in `backend/src/ai/providers/`: `nemotron-lightning`, `
 
 | Command | What it does |
 |---|---|
-| `npm run dev:paid` | Start the server with auto-reload (TypeScript via tsx) |
+| `npm run dev` | Start the backend with auto-reload |
 | `npm run plan` | Write or change the care plan in plain English |
-| `npm run demo` | Open the family page with a pretend family and a pretend phone (no Twilio cost) |
+| `npm run demo` | Start the backend with a pretend family and phone (no Twilio cost) |
 | `npm run chat` | Talk to the phone AI by typing (no phone call, no Twilio cost) |
 | `npm run simulate` | Pretend to be Twilio and drive a full call through the local server |
 | `npm run call:paid -- +91…` | Have Twilio call your phone |
 | `npm test` | Run the tests (no real calls or messages) |
 | `npm run check` | Type-check, lint and test |
 | `npm run lint:fix` | Auto-fix lint issues |
-| `npm run build` / `npm start` | Compile to `dist/` and run the compiled server |
+| `npm run build` / `npm start` | Compile the backend to `dist/` and run it |
 
 ### What happens in an emergency
 
