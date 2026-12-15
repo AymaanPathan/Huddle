@@ -7,6 +7,7 @@ import type { CarePlan } from './plan.js';
 // The AI only says what changes. Everything else is kept by code, so adding a
 // reminder can never make it forget the emergency rule.
 const ChangesSchema = z.object({
+  title: z.string().describe('A short name for this workflow, 2 to 5 words, e.g. "Falls and emergencies".'),
   removeRules: z.array(z.number().int()).describe('Numbers of current rules to delete or replace. [] if none.'),
   addRules: CarePlanSchema.shape.rules.describe('New rules, and the new version of each rule being replaced.'),
   removeQuietHours: z.array(z.string()).describe('Contact ids whose quiet hours should end. [] if none.'),
@@ -15,14 +16,15 @@ const ChangesSchema = z.object({
 });
 
 const DRAFT_TOOL: ToolDefinition = {
-  name: 'change_care_plan',
-  description: 'Submit the changes to the care plan for the family to check and confirm.',
+  name: 'save_workflow',
+  description: 'Submit the workflow for the family to check and confirm.',
   schema: { ...z.toJSONSchema(ChangesSchema, { io: 'input' }), type: 'object' },
 };
 
 const MAX_ATTEMPTS = 3;
 
 export interface PlanDraft {
+  title: string;
   plan: CarePlan;
   notSupported: string[];
 }
@@ -31,7 +33,7 @@ export interface PlanDraft {
 export async function draftPlan(
   provider: AiProvider,
   family: Family,
-  author: Contact,
+  author: Contact | null,
   current: CarePlan | null,
   request: string,
 ): Promise<PlanDraft> {
@@ -67,7 +69,7 @@ export async function draftPlan(
     if (parsed.success) {
       const plan = applyChanges(current, parsed.data);
       problems = planProblems(plan, family);
-      if (problems.length === 0) return { plan, notSupported: parsed.data.notSupported };
+      if (problems.length === 0) return { title: parsed.data.title.trim().slice(0, 60) || 'Workflow', plan, notSupported: parsed.data.notSupported };
     } else {
       problems = [z.prettifyError(parsed.error)];
     }
@@ -80,7 +82,7 @@ export async function draftPlan(
       })),
     });
   }
-  throw new Error('The AI could not turn that into a care plan. Try shorter, simpler sentences.');
+  throw new Error('The AI could not turn that into a workflow. Try shorter, simpler sentences.');
 }
 
 function applyChanges(current: CarePlan | null, changes: z.infer<typeof ChangesSchema>): CarePlan {
@@ -101,24 +103,30 @@ function isRejectedToolCall(err: unknown): err is Error {
   return err instanceof Error && 'code' in err && err.code === 'tool_use_failed';
 }
 
-function plannerPrompt(family: Family, author: Contact, current: CarePlan | null): string {
+function plannerPrompt(family: Family, author: Contact | null, current: CarePlan | null): string {
   const contacts = family.contacts
-    .map((c) => `- id "${c.id}": ${c.name}, ${c.relation}, lives in ${c.city} (${c.timeZone})${c.skills.length > 0 ? `, helps with: ${c.skills.join(', ')}` : ''}`)
+    .map(
+      (c) =>
+        `- id "${c.id}": ${c.name}, ${c.relation}, lives in ${c.city} (${c.timeZone})${c.skills.length > 0 ? `, helps with: ${c.skills.join(', ')}` : ''}${c.job ? `, job: ${c.job}` : ''}`,
+    )
     .join('\n');
+  const writer = author
+    ? `The person writing is ${author.name} (id "${author.id}"). "Me" and "I" mean ${author.name}.`
+    : 'The writer did not say who they are. If the request says "me" or "I", put that part in notSupported.';
   const rules = current?.rules.map((r, i) => `${i + 1}. ${JSON.stringify(r)}`).join('\n') ?? 'none yet';
-  return `You turn a family's plain words into a care plan for ${family.parent.name} (called ${family.parent.address}, Papa, Dad, Mom or similar), who lives alone in ${family.parent.city}.
+  return `You turn a family's plain words into one workflow: the rules Huddle follows for ${family.parent.name} (called ${family.parent.address}, Papa, Dad, Mom or similar), who lives alone in ${family.parent.city}.
 
 Contacts:
 ${contacts}
 
-The person writing is ${author.name} (id "${author.id}"). "Me" and "I" mean ${author.name}.
+${writer}
 
-Current rules, by number:
+This workflow's current rules, by number (none when it is new):
 ${rules}
 Current quiet hours: ${JSON.stringify(current?.quietHours ?? [])}
 
 Rules:
-- Call ${DRAFT_TOOL.name} once with ONLY what the request changes. Everything you don't mention stays as it is.
+- Call ${DRAFT_TOOL.name} once with ONLY what the request changes, and a short title for the whole workflow. Everything you don't mention stays as it is.
 - To change an existing rule, put its number in removeRules and its full new version in addRules. Only remove a rule the request changes or asks to stop.
 - Go through the request sentence by sentence. Every part must end up in a rule, in quiet hours or in notSupported. Never leave a part out silently.
 - Only include what the family asked for. Never invent contacts, times or rules. Put anything you cannot express in notSupported.

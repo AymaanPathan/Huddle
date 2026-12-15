@@ -8,7 +8,7 @@ import type { Need } from './needs.js';
 import { phrases, toParent } from './phrases.js';
 import type { Language, Line } from './phrases.js';
 import { quietRule, ringPlan } from './plan.js';
-import type { CarePlan, EmergencyKind, RingPlan } from './plan.js';
+import type { CarePlan, EmergencyKind, RingPlan, Trigger } from './plan.js';
 
 /** What the engine needs from the phone system. Twilio in production, a fake in tests. */
 export interface Phone {
@@ -103,6 +103,8 @@ export class CareEngine {
     private readonly timeline: Timeline,
     private readonly huddles: HuddleStore,
     private readonly now: () => Date = () => new Date(),
+    /** Which of the family's workflows decides this kind of call, for the activity page. */
+    private readonly workflowFor: (trigger: Trigger) => { id: string; name: string } | null = () => null,
   ) {}
 
   // ── The parent's call ──────────────────────────────────────
@@ -171,10 +173,9 @@ export class CareEngine {
     }
   }
 
-  /** The parent asked for help by missed call, then didn't answer when Huddle called back. */
-  parentUnreachable(summary: string): void {
+  /** The parent can't be reached: a missed call and no answer after, or check-in calls not answered. */
+  parentUnreachable(summary: string, hindi = `${this.parentName} ने missed call दिया, पर अब फ़ोन नहीं उठा रहे हैं।`): void {
     if ([...this.incidents.values()].some((i) => i.kind === 'emergency' && isOpen(i))) return;
-    const hindi = `${this.parentName} ने missed call दिया, पर अब फ़ोन नहीं उठा रहे हैं।`;
     this.start('emergency', null, summary, hindi, ringPlan(this.currentPlan(), this.family, 'emergency', this.now()));
   }
 
@@ -406,6 +407,7 @@ export class CareEngine {
       owner: null,
       helpers: helpers.map((c) => c.id),
       callSid,
+      workflow: this.workflowFor(need),
     });
     this.timeline.record('need', summary, huddle.id);
     const [first] = helpers;
@@ -465,6 +467,7 @@ export class CareEngine {
       owner: null,
       helpers: plan.steps.flatMap((step) => step.contacts.map((c) => c.id)),
       callSid: parentCallSid,
+      workflow: type === 'talk' ? this.workflowFor('wants_to_talk') : (this.workflowFor(type) ?? this.workflowFor('emergency')),
     });
     const incident = this.track(huddle, plan);
 
