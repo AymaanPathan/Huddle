@@ -18,14 +18,16 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 
 ## How it works
 
-Everything is organised in **circles**. A circle is one person you look after (a parent, say) and the people who help them. You can have as many circles as you need. Each circle is set up in four steps on the family page:
+Any family can use Huddle. Each family **creates an account** (name, email and password) and sees only its own circles.
+
+Everything is organised in **circles**. A circle is one person you look after (a parent, say) and the people who help them. An account can have as many circles as it needs. Each circle is set up in four steps on the family page:
 
 1. **Info**: who the circle is for. Name, what Huddle calls them, phone, language, home, spare key, medicines, pharmacy and who pays.
 2. **People**: everyone who helps. Each person has an identity (name, relation, phone, language, city) and a job in the circle ("lives next door, has the spare key").
 3. **Workflows**: what Huddle should do, written in plain English. Huddle turns each one into steps, shows them to you, and runs them on real calls and texts. Make as many as you need, and turn each one on or off.
 4. **Activity**: every run of every workflow. Who was called, who said yes, what was said on the call, and how it ended.
 
-Huddle tells circles apart by the phone number of the person they look after. When that phone calls the Huddle number, that circle's workflows run.
+Huddle tells circles apart by the phone number of the person they look after, so that number can be in only one circle. When that phone calls the Huddle number, that circle's workflows run.
 
 ## How to start
 
@@ -41,7 +43,7 @@ There are two separate programs. Start each in its own terminal. You need Node.j
    ```bash
    ngrok http 3000
    ```
-3. Start the backend. It prints a private link for the family page:
+3. Start the backend:
    ```bash
    cd backend && npm install && npm run dev
    ```
@@ -49,11 +51,11 @@ There are two separate programs. Start each in its own terminal. You need Node.j
    ```bash
    npm run webhook:paid
    ```
-5. Start the family page, and open the private link:
+5. Start the family page, and open http://localhost:5173:
    ```bash
    cd frontend && npm install && npm run dev
    ```
-6. Make a circle and go through the four steps.
+6. Create an account, make a circle and go through the four steps.
 7. Call your Twilio number from the phone you entered in step 1. The call is rejected (so it's free) and Huddle calls back within a few seconds.
 
 To test cheaply, set `SEND_SMS=false` in `.env.paid`: the Activity page still shows each text. `MAX_CALLS_PER_HOUR`, `MAX_TEXTS_PER_HOUR` and `MAX_CALL_MINUTES` cap what a mistake can cost.
