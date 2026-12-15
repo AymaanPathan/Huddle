@@ -2,7 +2,7 @@ import { createProvider } from './ai/providers/index.js';
 import { createApp } from './app.js';
 import { CircleHub } from './circles/hub.js';
 import { config } from './config.js';
-import { loadAccessKey } from './dashboard/access.js';
+import { AccountStore } from './accounts/accounts.js';
 import { openDatabase } from './db.js';
 import { familyWarnings } from './family/family.js';
 import { TwilioPhone } from './phone/twilioPhone.js';
@@ -11,10 +11,11 @@ import { TwilioPhone } from './phone/twilioPhone.js';
 // the middle of an emergency.
 const provider = createProvider();
 const planner = createProvider(undefined, 'medium');
-const hub = new CircleHub({ db: openDatabase(), phoneFor: (id, family) => new TwilioPhone(id, family) });
+const db = openDatabase();
+const hub = new CircleHub({ db, phoneFor: (id, family) => new TwilioPhone(id, family) });
 const imported = hub.importOldFamily();
-const accessKey = loadAccessKey();
-const server = createApp({ hub, provider, planner, accessKey });
+const accounts = new AccountStore(db);
+const server = createApp({ hub, provider, planner, accounts });
 
 server.listen(config.port, () => {
   hub.start();
@@ -26,6 +27,6 @@ server.listen(config.port, () => {
   for (const circle of hub.list()) {
     for (const warning of familyWarnings(circle.family)) console.warn(`⚠️  ${circle.name}: ${warning}`);
   }
-  console.log('\nFamily page: start it in the frontend folder with `npm run dev`, then open this private link.');
-  console.log(`Share it only with the family: http://localhost:5173/#key=${accessKey}\n`);
+  console.log(`Accounts: ${String(accounts.count())}`);
+  console.log('\nFamily page: run `npm run dev` in the frontend folder, then open http://localhost:5173 and sign up or log in.\n');
 });

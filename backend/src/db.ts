@@ -13,6 +13,18 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
       created_at TEXT NOT NULL,
       family TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      password TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS workflows (
       id TEXT PRIMARY KEY,
       circle_id TEXT NOT NULL,
@@ -50,6 +62,8 @@ export function openDatabase(path = process.env.DATABASE_PATH ?? 'data/huddle.db
   // Older databases: one family per database, before circles existed.
   addColumn(db, 'timeline', 'data', 'TEXT');
   for (const table of ['timeline', 'conversation', 'huddles']) addColumn(db, table, 'circle_id', 'TEXT');
+  // Circles from before accounts have no owner until someone signs up.
+  addColumn(db, 'circles', 'owner_id', 'TEXT');
   return db;
 }
 

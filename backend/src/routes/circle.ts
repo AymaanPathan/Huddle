@@ -7,6 +7,7 @@ import { findContact } from '../family/family.js';
 import type { Contact } from '../family/family.js';
 import { ContactInputSchema, FamilyError, ParentInputSchema } from '../family/familyStore.js';
 import { WorkflowError } from '../care/workflows.js';
+import { accountOf } from '../accounts/auth.js';
 
 /** Runs a change. Mistakes the family can fix come back as a message. */
 export function change(res: Response, run: () => object): void {
@@ -22,18 +23,17 @@ export function change(res: Response, run: () => object): void {
   }
 }
 
-/** Who made a change, for the activity log. */
-export function authorOf(circle: Circle, req: Request): Contact | null {
-  const { author } = z.object({ author: z.string().catch('') }).catch({ author: '' }).parse(req.body);
-  return findContact(circle.family, author) ?? null;
+/** The signed-in person, if they are also in the circle (so "me" in a workflow means them). */
+export function authorOf(circle: Circle, res: Response): Contact | null {
+  return findContact(circle.family, accountOf(res).name) ?? null;
 }
 
 /** The person a circle looks after, and everyone who helps. */
 export function createPeopleRouter(circleOf: (req: Request) => Circle): Router {
   const router = Router({ mergeParams: true });
 
-  const note = (circle: Circle, req: Request, what: string, about?: Contact): void => {
-    const who = authorOf(circle, req)?.name ?? 'Someone';
+  const note = (circle: Circle, res: Response, what: string, about?: Contact): void => {
+    const who = accountOf(res).name;
     circle.timeline.record('family', `${who} ${what}`, null, about ? { contacts: [about.id] } : {});
   };
   const details = (req: Request): unknown => (req.body as { details?: unknown } | undefined)?.details;
@@ -43,7 +43,7 @@ export function createPeopleRouter(circleOf: (req: Request) => Circle): Router {
     change(res, () => {
       const isNew = !circle.family.parent.name;
       circle.familyStore.saveParent(ParentInputSchema.parse(details(req)));
-      note(circle, req, isNew ? `started looking after ${circle.family.parent.address}` : `changed ${circle.family.parent.address}'s details`);
+      note(circle, res, isNew ? `started looking after ${circle.family.parent.address}` : `changed ${circle.family.parent.address}'s details`);
       return { ok: true };
     });
   });
@@ -53,7 +53,7 @@ export function createPeopleRouter(circleOf: (req: Request) => Circle): Router {
     change(res, () => {
       if (!circle.family.parent.name) throw new FamilyError('Fill in who this circle looks after first.');
       const contact = circle.familyStore.addContact(ContactInputSchema.parse(details(req)));
-      note(circle, req, `added ${contact.name}`, contact);
+      note(circle, res, `added ${contact.name}`, contact);
       return { id: contact.id };
     });
   });
@@ -62,7 +62,7 @@ export function createPeopleRouter(circleOf: (req: Request) => Circle): Router {
     const circle = circleOf(req);
     change(res, () => {
       const contact = circle.familyStore.updateContact(req.params.id, ContactInputSchema.parse(details(req)));
-      note(circle, req, `changed ${contact.name}'s details`, contact);
+      note(circle, res, `changed ${contact.name}'s details`, contact);
       return { id: contact.id };
     });
   });
@@ -80,7 +80,7 @@ export function createPeopleRouter(circleOf: (req: Request) => Circle): Router {
         }
       }
       circle.workflows.removeContact(contact.id);
-      note(circle, req, `removed ${contact.name}`);
+      note(circle, res, `removed ${contact.name}`);
       circle.familyStore.removeContact(contact.id);
       return { ok: true };
     });

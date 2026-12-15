@@ -1,12 +1,13 @@
 import express, { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
+import type { AccountStore } from '../accounts/accounts.js';
+import { accountOf, createAuthRouter, requireAccount } from '../accounts/auth.js';
 import type { AiProvider } from '../ai/providers/types.js';
 import { CarePlanSchema, quietRule } from '../care/plan.js';
 import { draftPlan } from '../care/planner.js';
 import type { Circle, CircleHub } from '../circles/hub.js';
 import { config } from '../config.js';
-import { requireFamily, signIn } from '../dashboard/access.js';
 import type { ActivityView, CircleDetail, CircleSummary, DraftResponse, RunView, SetupState, WorkflowView } from '../dashboard/types.js';
 import { authorOf, change, createPeopleRouter } from './circle.js';
 
@@ -33,36 +34,43 @@ export interface ApiOptions {
   hub: CircleHub;
   /** Writes workflows: must be careful. */
   planner: AiProvider;
-  accessKey: string;
+  accounts: AccountStore;
 }
 
 type CircleRequest = Request<{ circle: string }>;
 
 /** The family's web page: circles, their people, their workflows, and what happened. */
-export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router {
+export function createApiRouter({ hub, planner, accounts }: ApiOptions): Router {
   const router = Router();
   const drafting = new Set<string>();
 
   router.use(express.json({ limit: '100kb' }));
-  router.post('/sign-in', signIn(accessKey));
-  router.use(requireFamily(accessKey));
+  // The very first account gets the circle moved over from before accounts existed.
+  router.use(
+    '/auth',
+    createAuthRouter(accounts, (account) => {
+      if (accounts.count() === 1) hub.claimUnowned(account.id);
+    }),
+  );
+  router.use(requireAccount(accounts));
 
   // ── Circles ────────────────────────────────────────────────
 
   router.get('/circles', (_req, res) => {
-    res.json(hub.list().map(summary));
+    res.json(hub.ownedBy(accountOf(res).id).map(summary));
   });
 
   router.post('/circles', (req, res) => {
     change(res, () => {
       const { name } = z.object({ name: Name }).parse(req.body);
-      return { id: hub.create(name).id };
+      return { id: hub.create(name, accountOf(res).id).id };
     });
   });
 
   const circleRouter = Router({ mergeParams: true });
   router.use('/circles/:circle', (req: CircleRequest, res: Response, next: NextFunction) => {
-    if (hub.get(req.params.circle)) next();
+    // Someone else's circle looks the same as one that doesn't exist.
+    if (hub.get(req.params.circle)?.ownerId === accountOf(res).id) next();
     else res.status(404).json({ error: 'This circle was deleted.' });
   }, circleRouter);
   const circleOf = (req: Request): Circle => {
@@ -127,7 +135,7 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
     const editing = workflowId ? circle.workflows.get(workflowId) : undefined;
     drafting.add(circle.id);
     try {
-      const draft = await draftPlan(planner, circle.family, authorOf(circle, req), editing?.plan ?? null, prompt);
+      const draft = await draftPlan(planner, circle.family, authorOf(circle, res), editing?.plan ?? null, prompt);
       const response: DraftResponse = {
         title: editing?.name ?? draft.title,
         plan: draft.plan,
@@ -148,11 +156,10 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
     const circle = circleOf(req);
     change(res, () => {
       const { name, prompt, plan, workflowId } = SaveRequest.parse(req.body);
-      const author = authorOf(circle, req);
       const editing = workflowId ? circle.workflows.get(workflowId) : undefined;
       const prompts = editing ? `${editing.prompt}\n\n${prompt}` : prompt;
-      const saved = circle.workflows.save({ name, prompt: prompts.trim(), author: author?.name ?? null, plan }, workflowId);
-      circle.timeline.record('plan', `${author?.name ?? 'Someone'} ${editing ? 'changed' : 'created'} the workflow “${saved.name}”`);
+      const saved = circle.workflows.save({ name, prompt: prompts.trim(), author: accountOf(res).name, plan }, workflowId);
+      circle.timeline.record('plan', `${accountOf(res).name} ${editing ? 'changed' : 'created'} the workflow “${saved.name}”`);
       return { id: saved.id };
     });
   });
@@ -163,7 +170,7 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
       const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
       const workflow = circle.workflows.get(req.params.workflow);
       circle.workflows.setEnabled(req.params.workflow, enabled);
-      circle.timeline.record('plan', `${authorOf(circle, req)?.name ?? 'Someone'} turned ${enabled ? 'on' : 'off'} “${workflow?.name ?? ''}”`);
+      circle.timeline.record('plan', `${accountOf(res).name} turned ${enabled ? 'on' : 'off'} “${workflow?.name ?? ''}”`);
       return { ok: true };
     });
   });
@@ -173,7 +180,7 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
     change(res, () => {
       const workflow = circle.workflows.get(req.params.workflow);
       circle.workflows.remove(req.params.workflow);
-      circle.timeline.record('plan', `${authorOf(circle, req)?.name ?? 'Someone'} deleted the workflow “${workflow?.name ?? ''}”`);
+      circle.timeline.record('plan', `${accountOf(res).name} deleted the workflow “${workflow?.name ?? ''}”`);
       return { ok: true };
     });
   });
@@ -191,7 +198,7 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
 
   circleRouter.post('/runs/:run/done', (req: Request<{ circle: string; run: string }>, res) => {
     const circle = circleOf(req);
-    const by = authorOf(circle, req) ?? circle.family.contacts[0];
+    const by = authorOf(circle, res) ?? circle.family.contacts[0];
     const problem = by ? circle.engine.finish(req.params.run, by) : 'Add someone to the circle first.';
     if (problem) res.status(409).json({ error: problem });
     else res.json({ ok: true });
@@ -204,7 +211,10 @@ export function createApiRouter({ hub, planner, accessKey }: ApiOptions): Router
     res.flushHeaders();
     const changed = new Set<string>();
     let pending: NodeJS.Timeout | null = null;
+    const me = accountOf(res).id;
     const stop = hub.onChange((circleId) => {
+      const owner = hub.get(circleId)?.ownerId;
+      if (owner !== undefined && owner !== me) return;
       changed.add(circleId);
       pending ??= setTimeout(() => {
         pending = null;

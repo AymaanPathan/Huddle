@@ -1,3 +1,4 @@
+import type { AccountStore } from './accounts/accounts.js';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import express from 'express';
@@ -15,11 +16,11 @@ export interface AppOptions {
   provider: AiProvider;
   /** Writes workflows: must be careful. */
   planner: AiProvider;
-  accessKey: string;
+  accounts: AccountStore;
 }
 
 /** Twilio's webhooks, the AI's live calls, and the API for the family page. */
-export function createApp({ hub, provider, planner, accessKey }: AppOptions): Server {
+export function createApp({ hub, provider, planner, accounts }: AppOptions): Server {
   const app = express();
   app.disable('x-powered-by');
   app.get('/health', (_req, res) => {
@@ -29,7 +30,7 @@ export function createApp({ hub, provider, planner, accessKey }: AppOptions): Se
   const twilioForm = express.urlencoded({ extended: false }); // Twilio webhooks are form-encoded
   app.use('/voice', twilioForm, verifyTwilioSignature, createVoiceRouter(hub));
   app.use('/family', twilioForm, verifyTwilioSignature, createFamilyRouter(hub));
-  app.use('/api', createApiRouter({ hub, planner, accessKey }));
+  app.use('/api', createApiRouter({ hub, planner, accounts }));
 
   const server = createServer(app);
   attachRelayServer(server, { provider, hub });

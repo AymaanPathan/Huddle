@@ -17,6 +17,8 @@ import { Timeline } from '../timeline.js';
 export interface Circle {
   id: string;
   name: string;
+  /** The account that made it. Null for a circle from before accounts. */
+  ownerId: string | null;
   createdAt: string;
   family: Family;
   familyStore: FamilyStore;
@@ -45,8 +47,11 @@ export class CircleHub {
   constructor(private readonly options: HubOptions) {
     const rows = options.db.prepare('SELECT * FROM circles ORDER BY created_at, rowid').all();
     for (const row of rows) {
-      const family = FamilySchema.parse(JSON.parse(String(row.family)));
-      this.load(String(row.id), String(row.name), String(row.created_at), family);
+      // A new circle has no parent yet, so its family is not complete. That is fine.
+      const saved = JSON.parse(String(row.family)) as Family;
+      const parsed = FamilySchema.safeParse(saved);
+      const family = parsed.success ? parsed.data : { ...emptyFamily(), ...saved };
+      this.load(String(row.id), String(row.name), row.owner_id ? String(row.owner_id) : null, String(row.created_at), family);
     }
   }
 
@@ -58,16 +63,34 @@ export class CircleHub {
     return this.circles.get(id);
   }
 
+  /** The circles one account owns. */
+  ownedBy(accountId: string): Circle[] {
+    return this.list().filter((c) => c.ownerId === accountId);
+  }
+
+  /** Gives circles from before accounts to the first person who signs up. */
+  claimUnowned(accountId: string): number {
+    const unowned = this.list().filter((c) => c.ownerId === null);
+    for (const circle of unowned) {
+      circle.ownerId = accountId;
+      this.options.db.prepare('UPDATE circles SET owner_id = ? WHERE id = ?').run(accountId, circle.id);
+      this.notify(circle.id);
+    }
+    return unowned.length;
+  }
+
   /** The circle that looks after whoever owns this phone number. */
   byParentPhone(phone: string): Circle | undefined {
     return phone ? this.list().find((c) => c.family.parent.phone === phone) : undefined;
   }
 
-  create(name: string, family: Family = emptyFamily()): Circle {
+  create(name: string, ownerId: string | null, family: Family = emptyFamily()): Circle {
     const id = randomUUID();
     const createdAt = new Date().toISOString();
-    this.options.db.prepare('INSERT INTO circles (id, name, created_at, family) VALUES (?, ?, ?, ?)').run(id, name, createdAt, JSON.stringify(family));
-    const circle = this.load(id, name, createdAt, family);
+    this.options.db
+      .prepare('INSERT INTO circles (id, name, owner_id, created_at, family) VALUES (?, ?, ?, ?, ?)')
+      .run(id, name, ownerId, createdAt, JSON.stringify(family));
+    const circle = this.load(id, name, ownerId, createdAt, family);
     this.notify(id);
     return circle;
   }
@@ -117,7 +140,7 @@ export class CircleHub {
   importOldFamily(path = 'data/family.json'): Circle | null {
     if (this.circles.size > 0 || !existsSync(path)) return null;
     const family = loadFamily(path);
-    const circle = this.create(family.parent.address ? `${family.parent.address}'s circle` : 'My circle', family);
+    const circle = this.create(family.parent.address ? `${family.parent.address}'s circle` : 'My circle', null, family);
     const { db } = this.options;
     for (const table of ['timeline', 'conversation', 'huddles']) db.prepare(`UPDATE ${table} SET circle_id = ? WHERE circle_id IS NULL`).run(circle.id);
     const hasPlans = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'care_plans'").get();
@@ -130,7 +153,7 @@ export class CircleHub {
     return circle;
   }
 
-  private load(id: string, name: string, createdAt: string, saved: Family): Circle {
+  private load(id: string, name: string, ownerId: string | null, createdAt: string, saved: Family): Circle {
     const { db, phoneFor, now = () => new Date() } = this.options;
     const family = structuredClone(saved);
     const timeline = new Timeline(db, id);
@@ -146,7 +169,7 @@ export class CircleHub {
       () => this.list().filter((c) => c.id !== id).map((c) => c.family.parent.phone).filter(Boolean),
     );
     const scheduler = new Scheduler({ family, workflows, engine, timeline, huddles, phone }, now);
-    const circle: Circle = { id, name, createdAt, family, familyStore, workflows, timeline, huddles, engine, scheduler, phone };
+    const circle: Circle = { id, name, ownerId, createdAt, family, familyStore, workflows, timeline, huddles, engine, scheduler, phone };
     timeline.onChange(() => {
       this.notify(id);
     });
