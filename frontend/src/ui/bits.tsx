@@ -5,6 +5,11 @@ import type { ReactNode } from 'react';
 
 const HUES = [18, 32, 150, 190, 220, 265, 320, 350];
 
+/** The same colour for a person everywhere: avatar, house, character. */
+export function hueOf(name: string): number {
+  return HUES[Array.from({ length: name.length }, (_, i) => name.charCodeAt(i)).reduce((a, b) => a + b, 0) % HUES.length] ?? 18;
+}
+
 export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
   const initials = name
     .split(/\s+/)
@@ -12,7 +17,7 @@ export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
-  const hue = HUES[Array.from({ length: name.length }, (_, i) => name.charCodeAt(i)).reduce((a, b) => a + b, 0) % HUES.length] ?? 18;
+  const hue = hueOf(name);
   return (
     <span
       className="avatar"

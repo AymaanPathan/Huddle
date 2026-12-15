@@ -6,8 +6,10 @@ import { api, messageOf } from '../lib/api';
 import { useData } from '../lib/live';
 import { go, href } from '../lib/route';
 import { timeAgo, useNow } from '../lib/time';
-import type { CircleDetail, DraftResponse, WorkflowView } from '../lib/types';
+import type { CarePlan, CircleDetail, DraftResponse, WorkflowView } from '../lib/types';
 import { Loading, Toggle } from '../ui/bits';
+import { useShowInWorld } from '../world/focus';
+import type { Focus } from '../world/focus';
 import { Alert } from '../ui/fields';
 
 /** null: no composer open. `workflow` null: a new workflow. */
@@ -93,6 +95,16 @@ export function Workflows({ circle }: { circle: CircleDetail }) {
   );
 }
 
+const ORDER = ['emergency', 'medical', 'medicine', 'ride', 'bill', 'doctor_visit', 'errand', 'lonely', 'wants_to_talk'];
+
+/** The most important rule of a workflow, as a route on the map. */
+function routeOf(plan: CarePlan, label: string): Focus {
+  const rules = [...plan.rules].sort((a, b) => ORDER.indexOf(a.when.trigger) - ORDER.indexOf(b.when.trigger));
+  const rule = rules.find((r) => r.do.ring.length > 0 || r.do.text.length > 0);
+  if (!rule) return null;
+  return { kind: 'route', label, steps: rule.do.ring.map((g) => g.contacts), text: rule.do.text };
+}
+
 function examples(circle: CircleDetail): string[] {
   const [a, b] = circle.people.map((p) => p.name);
   const who = circle.parent.address || 'Papa';
@@ -113,6 +125,14 @@ function Composer({ circle, workflow, canCancel, onClose }: { circle: CircleDeta
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const show = useShowInWorld();
+
+  useEffect(() => {
+    show(draft ? routeOf(draft.plan, draft.title) : null);
+  }, [draft, show]);
+  useEffect(() => () => {
+    show(null);
+  }, [show]);
 
   useEffect(() => {
     box.current?.focus();
@@ -298,6 +318,13 @@ function WorkflowCard({
   const now = useNow();
   const [error, setError] = useState<string | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
+  const show = useShowInWorld();
+  const point = () => {
+    show(routeOf(workflow.plan, workflow.name));
+  };
+  const unpoint = () => {
+    show(null);
+  };
 
   const act = (work: Promise<unknown>) => {
     setError(null);
@@ -313,6 +340,10 @@ function WorkflowCard({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05 }}
+      onMouseEnter={point}
+      onMouseLeave={unpoint}
+      onFocus={point}
+      onBlur={unpoint}
     >
       <header className="workflow-head">
         <div>

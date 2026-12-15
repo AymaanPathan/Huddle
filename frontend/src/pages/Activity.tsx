@@ -8,6 +8,7 @@ import { href } from '../lib/route';
 import { clock, dayName, timeAgo, useNow } from '../lib/time';
 import type { CircleDetail, LiveIncident, RunView, TimelineEvent } from '../lib/types';
 import { Avatar, Empty, Loading, Pulse } from '../ui/bits';
+import { useShowInWorld } from '../world/focus';
 import { Alert } from '../ui/fields';
 
 const BUILT_IN = 'built-in';
@@ -136,6 +137,7 @@ function LiveCard({ live, names, now }: { live: LiveIncident; names: Map<string,
 function RunRow({ circle, run, names, onChanged }: { circle: CircleDetail; run: RunView; names: Map<string, string>; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const show = useShowInWorld();
   const zone = circle.parent.timeZone;
   const type = runType(run.type);
   const status = RUN_STATUS[run.status];
@@ -160,6 +162,7 @@ function RunRow({ circle, run, names, onChanged }: { circle: CircleDetail; run: 
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
+          show(open ? null : { kind: 'run', run });
         }}
       >
         <span className={`run-icon type-${run.type}`}>

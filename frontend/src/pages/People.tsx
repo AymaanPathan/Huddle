@@ -16,8 +16,11 @@ const LANGUAGES = [
 
 type Editing = { person: PersonView | null } | null;
 
-export function People({ circle }: { circle: CircleDetail }) {
-  const [editing, setEditing] = useState<Editing>(null);
+export function People({ circle, open }: { circle: CircleDetail; open: string | null }) {
+  const [editing, setEditing] = useState<Editing>(() => {
+    const person = circle.people.find((p) => p.id === open);
+    return person ? { person } : null;
+  });
   const close = useCallback(() => {
     setEditing(null);
   }, []);

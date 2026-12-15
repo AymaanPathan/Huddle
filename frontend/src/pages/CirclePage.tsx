@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { api, messageOf } from '../lib/api';
 import { LIVE_STATUS } from '../lib/labels';
@@ -9,11 +9,16 @@ import { go, href, STEPS } from '../lib/route';
 import type { Route, Step } from '../lib/route';
 import type { CircleDetail } from '../lib/types';
 import { Loading, Pulse } from '../ui/bits';
+import { FocusContext } from '../world/focus';
+import type { Focus } from '../world/focus';
 import { Alert } from '../ui/fields';
 import { Activity } from './Activity';
 import { Info } from './Info';
 import { People } from './People';
 import { Workflows } from './Workflows';
+
+// The 3D world is big, so it loads only when a circle is opened.
+const World = lazy(() => import('../world/World').then((m) => ({ default: m.World })));
 
 const STEP_TEXT: Record<Step, { title: string; text: string }> = {
   info: { title: 'Info', text: 'Who this circle is for' },
@@ -24,6 +29,11 @@ const STEP_TEXT: Record<Step, { title: string; text: string }> = {
 
 export function CirclePage({ route }: { route: Extract<Route, { page: 'circle' }> }) {
   const { data: circle, error, reload } = useData(() => api.circle(route.id), `circle:${route.id}`, route.id);
+  const { data: activity } = useData(() => api.activity(route.id), `world:${route.id}`, route.id);
+  const [focus, setFocus] = useState<Focus>(null);
+  // Clicking a house opens that person. The number makes the people page open them again on a second click.
+  const [picked, setPicked] = useState<{ id: string; n: number } | null>(null);
+  const openRuns = useMemo(() => (activity?.runs ?? []).filter((r) => r.status === 'waiting' || r.status === 'taken'), [activity]);
 
   if (!circle) return error ? <Alert>{error}</Alert> : <Loading />;
 
@@ -36,58 +46,76 @@ export function CirclePage({ route }: { route: Extract<Route, { page: 'circle' }
   };
   const step = locked[route.step] ? 'info' : route.step;
 
+  const pick = (who: string) => {
+    if (who === 'parent') {
+      go({ page: 'circle', id: circle.id, step: 'info', workflow: null });
+      return;
+    }
+    setPicked((p) => ({ id: who, n: (p?.n ?? 0) + 1 }));
+    go({ page: 'circle', id: circle.id, step: 'people', workflow: null });
+  };
+
   return (
-    <div className="page">
-      <CircleHeader circle={circle} />
+    <FocusContext.Provider value={setFocus}>
+      <div className="circle-layout">
+        <section className="stage" aria-label={`${circle.name}, as a small world`}>
+          <Suspense fallback={<Loading label="Building the world" />}>
+            <World circle={circle} runs={openRuns} focus={focus} onPick={pick} />
+          </Suspense>
+          <AnimatePresence>
+            {circle.live && (
+              <motion.a
+                className="live-banner"
+                href={href({ page: 'circle', id: circle.id, step: 'activity', workflow: null })}
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+              >
+                <Pulse tone="red" />
+                <strong>Live now</strong>
+                <span>{circle.live.summary}</span>
+                <span className="live-banner-state">{LIVE_STATUS[circle.live.status]}</span>
+              </motion.a>
+            )}
+          </AnimatePresence>
+        </section>
 
-      <nav className="stepper" aria-label="Steps">
-        {STEPS.map((s, i) => {
-          const isLocked = locked[s];
-          const className = ['step', s === step && 'active', done[s] && 'done', isLocked && 'locked'].filter(Boolean).join(' ');
-          return (
-            <a
-              key={s}
-              className={className}
-              href={isLocked ? undefined : href({ page: 'circle', id: circle.id, step: s, workflow: null })}
-              aria-current={s === step ? 'step' : undefined}
-              aria-disabled={isLocked ? true : undefined}
-              title={isLocked ?? undefined}
-            >
-              <span className="step-num">{done[s] ? <Check size={13} strokeWidth={3} /> : String(i + 1).padStart(2, '0')}</span>
-              <span className="step-words">
-                <strong>{STEP_TEXT[s].title}</strong>
-                <small>{isLocked ?? STEP_TEXT[s].text}</small>
-              </span>
-              {s === step && <motion.span layoutId="step-glow" className="step-glow" />}
-            </a>
-          );
-        })}
-      </nav>
+        <aside className="panel">
+          <CircleHeader circle={circle} />
 
-      <AnimatePresence>
-        {circle.live && (
-          <motion.a
-            className="live-banner"
-            href={href({ page: 'circle', id: circle.id, step: 'activity', workflow: null })}
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-          >
-            <Pulse tone="red" />
-            <strong>Live now</strong>
-            <span>{circle.live.summary}</span>
-            <span className="live-banner-state">{LIVE_STATUS[circle.live.status]}</span>
-          </motion.a>
-        )}
-      </AnimatePresence>
+          <nav className="stepper" aria-label="Steps">
+            {STEPS.map((s, i) => {
+              const isLocked = locked[s];
+              const className = ['step', s === step && 'active', done[s] && 'done', isLocked && 'locked'].filter(Boolean).join(' ');
+              return (
+                <a
+                  key={s}
+                  className={className}
+                  href={isLocked ? undefined : href({ page: 'circle', id: circle.id, step: s, workflow: null })}
+                  aria-current={s === step ? 'step' : undefined}
+                  aria-disabled={isLocked ? true : undefined}
+                  title={isLocked ?? STEP_TEXT[s].text}
+                  onClick={() => {
+                    setFocus(null);
+                  }}
+                >
+                  <span className="step-num">{done[s] ? <Check size={12} strokeWidth={3} /> : String(i + 1)}</span>
+                  <strong>{STEP_TEXT[s].title}</strong>
+                  {s === step && <motion.span layoutId="step-glow" className="step-glow" />}
+                </a>
+              );
+            })}
+          </nav>
 
-      <motion.div key={step} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-        {step === 'info' && <Info circle={circle} onSaved={reload} />}
-        {step === 'people' && <People circle={circle} />}
-        {step === 'workflows' && <Workflows circle={circle} />}
-        {step === 'activity' && <Activity circle={circle} workflow={route.workflow} />}
-      </motion.div>
-    </div>
+          <motion.div key={step} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+            {step === 'info' && <Info circle={circle} onSaved={reload} />}
+            {step === 'people' && <People key={picked?.n ?? 0} circle={circle} open={picked?.id ?? null} />}
+            {step === 'workflows' && <Workflows circle={circle} />}
+            {step === 'activity' && <Activity circle={circle} workflow={route.workflow} />}
+          </motion.div>
+        </aside>
+      </div>
+    </FocusContext.Provider>
   );
 }
 
