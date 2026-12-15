@@ -31,14 +31,14 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   });
   const answer = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    if (res.status === 401) locked.forEach((fn) => { fn(); });
+    if (res.status === 401 && !path.startsWith('/auth/')) locked.forEach((fn) => { fn(); });
     throw new ApiError(answer.error ?? 'Something went wrong. Please try again.', res.status);
   }
   return answer;
 }
 
 const locked = new Set<() => void>();
-/** Called when the browser has no family key. */
+/** Called when the browser is not logged in. */
 export function onLocked(fn: () => void): () => void {
   locked.add(fn);
   return () => locked.delete(fn);
@@ -71,17 +71,17 @@ export const api = {
   markDone: (id: string, run: string) => request('POST', `${c(id)}/runs/${run}/done`, {}),
 };
 
-let signingIn: Promise<void> | null = null;
-
-/** The private link carries the key after "#key=". Trade it for a cookie, once, and take it out of the address bar. */
-export function signInFromLink(): Promise<void> {
-  signingIn ??= (async () => {
-    const key = /^#key=(.+)$/.exec(location.hash)?.[1];
-    if (!key) return;
-    history.replaceState(null, '', `${location.pathname}#/`);
-    await request('POST', '/sign-in', { key });
-  })();
-  return signingIn;
+export interface Me {
+  id: string;
+  name: string;
+  email: string;
 }
+
+export const auth = {
+  me: () => request<Me>('GET', '/auth/me'),
+  signUp: (name: string, email: string, password: string) => request<Me>('POST', '/auth/sign-up', { name, email, password }),
+  logIn: (email: string, password: string) => request<Me>('POST', '/auth/log-in', { email, password }),
+  logOut: () => request('POST', '/auth/log-out', {}),
+};
 
 export const messageOf = (err: unknown): string => (err instanceof Error ? err.message : 'Something went wrong.');

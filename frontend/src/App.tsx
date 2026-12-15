@@ -1,47 +1,68 @@
-import { Lock } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { messageOf, onLocked, signInFromLink } from './lib/api';
+import { auth, onLocked } from './lib/api';
+import type { Me } from './lib/api';
 import { useConnected } from './lib/live';
-import { href, useRoute } from './lib/route';
+import { go, href, useRoute } from './lib/route';
 import { CirclePage } from './pages/CirclePage';
 import { Circles } from './pages/Circles';
-import { Loading } from './ui/bits';
+import { SignIn } from './pages/SignIn';
+import { Avatar, Loading } from './ui/bits';
 
 export function App() {
-  const [state, setState] = useState<'opening' | 'open' | 'locked'>('opening');
-  const [error, setError] = useState<string | null>(null);
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
   const route = useRoute();
 
   useEffect(() => {
     const stop = onLocked(() => {
-      setState('locked');
+      setMe(null);
     });
-    signInFromLink()
-      .then(() => {
-        setState((s) => (s === 'locked' ? s : 'open'));
-      })
-      .catch((err: unknown) => {
-        setError(messageOf(err));
-        setState('open');
+    auth
+      .me()
+      .then(setMe)
+      .catch(() => {
+        setMe(null);
       });
     return stop;
   }, []);
 
-  if (state === 'locked') return <Locked />;
-  if (state === 'opening') return <Loading label="Opening" />;
+  if (me === undefined) return <Loading label="Opening" />;
+  if (me === null) {
+    return (
+      <SignIn
+        onDone={(account) => {
+          setMe(account);
+          go({ page: 'circles' });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app">
-      <TopBar crumb={route.page === 'circle'} />
-      <main className="main">
-        {error && <p className="alert alert-danger">{error}</p>}
-        {route.page === 'circles' ? <Circles /> : <CirclePage key={route.id} route={route} />}
-      </main>
+      <TopBar
+        me={me}
+        crumb={route.page === 'circle'}
+        onLogOut={() => {
+          void auth.logOut().finally(() => {
+            setMe(null);
+          });
+        }}
+      />
+      {route.page === 'circles' ? (
+        <main className="main">
+          <Circles />
+        </main>
+      ) : (
+        <main className="main-world">
+          <CirclePage key={route.id} route={route} />
+        </main>
+      )}
     </div>
   );
 }
 
-function TopBar({ crumb }: { crumb: boolean }) {
+function TopBar({ me, crumb, onLogOut }: { me: Me; crumb: boolean; onLogOut: () => void }) {
   const connected = useConnected();
   return (
     <header className="topbar">
@@ -58,20 +79,13 @@ function TopBar({ crumb }: { crumb: boolean }) {
         <span className="status-dot" />
         {connected ? 'Live' : 'Offline'}
       </span>
+      <span className="me" title={me.email}>
+        <Avatar name={me.name} size={28} />
+        <span>{me.name}</span>
+      </span>
+      <button type="button" className="icon-button" aria-label="Log out" title="Log out" onClick={onLogOut}>
+        <LogOut size={16} />
+      </button>
     </header>
-  );
-}
-
-function Locked() {
-  return (
-    <div className="gate">
-      <div className="gate-icon">
-        <Lock size={22} />
-      </div>
-      <h1>
-        This page is <em>just for the family.</em>
-      </h1>
-      <p>Open it with your private family link. The backend prints the link when it starts.</p>
-    </div>
   );
 }
