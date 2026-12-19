@@ -5,14 +5,11 @@ import type { Language } from '../care/phrases.js';
 import { config } from '../config.js';
 import type { ParentCall } from '../care/scheduler.js';
 import type { Contact, Family } from '../family/family.js';
+import { checkHourlyLimit } from './limits.js';
 
 const { VoiceResponse } = twilio.twiml;
 
-const HOUR_MS = 60 * 60 * 1000;
-
 const client = twilio(config.twilio.accountSid, config.twilio.authToken);
-/** Shared by every circle: the limits protect one Twilio account. */
-const recent = { calls: [] as number[], texts: [] as number[] };
 
 /** Makes real calls and sends real SMS through Twilio, for one circle. */
 export class TwilioPhone implements Phone {
@@ -49,12 +46,12 @@ export class TwilioPhone implements Phone {
 
   async sms(contact: Contact, text: string): Promise<void> {
     if (!config.sendSms) throw new Error('texts are turned off (SEND_SMS=false)');
-    this.checkHourlyLimit('texts', config.maxTextsPerHour, 'MAX_TEXTS_PER_HOUR');
+    checkHourlyLimit('texts', config.maxTextsPerHour, 'MAX_TEXTS_PER_HOUR');
     await client.messages.create({ to: contact.phone, from: config.twilio.phoneNumber, body: text });
   }
 
   private async call(to: string, answerPath: string, statusPath: string, ringSeconds: number): Promise<string> {
-    this.checkHourlyLimit('calls', config.maxCallsPerHour, 'MAX_CALLS_PER_HOUR');
+    checkHourlyLimit('calls', config.maxCallsPerHour, 'MAX_CALLS_PER_HOUR');
     const call = await client.calls.create({
       to,
       from: config.twilio.phoneNumber,
@@ -65,14 +62,6 @@ export class TwilioPhone implements Phone {
       timeLimit: config.maxCallMinutes * 60,
     });
     return call.sid;
-  }
-
-  /** A bug that keeps calling or texting would drain the account, so both are capped. */
-  private checkHourlyLimit(what: 'calls' | 'texts', limit: number, setting: string): void {
-    const now = Date.now();
-    recent[what] = recent[what].filter((at) => now - at < HOUR_MS);
-    if (recent[what].length >= limit) throw new Error(`Hourly limit of ${String(limit)} ${what} reached (${setting})`);
-    recent[what].push(now);
   }
 
   /** Every call Huddle makes says which circle it is about. */
