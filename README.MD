@@ -36,7 +36,7 @@ There are two separate programs. Start each in its own terminal. You need Node.j
 | | Folder | Command | Port |
 |---|---|---|---|
 | **Backend**: phone calls, AI, data | `backend/` | `npm run dev` | 3000 |
-| **Frontend**: the family page | `frontend/` | `npm run dev` | 5173, open in the browser |
+| **Frontend**: the family page | `frontend/` | `npm run dev` | 5180, open in the browser |
 
 1. Copy `backend/.env.example` to `backend/.env.paid`, and fill in the Twilio keys and at least one AI key.
 2. Start a tunnel and copy the `https://…ngrok-free.app` URL into `.env.paid` as `PUBLIC_URL`:
@@ -51,7 +51,7 @@ There are two separate programs. Start each in its own terminal. You need Node.j
    ```bash
    npm run webhook:paid
    ```
-5. Start the family page, and open http://localhost:5173:
+5. Start the family page, and open http://localhost:5180:
    ```bash
    cd frontend && npm install && npm run dev
    ```

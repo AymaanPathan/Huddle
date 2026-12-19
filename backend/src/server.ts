@@ -28,5 +28,5 @@ server.listen(config.port, () => {
     for (const warning of familyWarnings(circle.family)) console.warn(`⚠️  ${circle.name}: ${warning}`);
   }
   console.log(`Accounts: ${String(accounts.count())}`);
-  console.log('\nFamily page: run `npm run dev` in the frontend folder, then open http://localhost:5173 and sign up or log in.\n');
+  console.log('\nFamily page: run `npm run dev` in the frontend folder, then open http://localhost:5180 and sign up or log in.\n');
 });
