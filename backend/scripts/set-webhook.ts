@@ -32,7 +32,9 @@ if (!number) {
 await client.incomingPhoneNumbers(number.sid).update({
   voiceUrl: `${base}/voice/incoming`,
   voiceMethod: 'POST',
+  smsUrl: `${base}/spaces/sms`,
+  smsMethod: 'POST',
   statusCallback: '',
 });
 
-console.log(`${TWILIO_PHONE_NUMBER} now sends calls to ${base}/voice/incoming`);
+console.log(`${TWILIO_PHONE_NUMBER} now sends calls to ${base}/voice/incoming, and texts to ${base}/spaces/sms`);
