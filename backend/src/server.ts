@@ -6,19 +6,27 @@ import { AccountStore } from './accounts/accounts.js';
 import { openDatabase } from './db.js';
 import { familyWarnings } from './family/family.js';
 import { TwilioPhone } from './phone/twilioPhone.js';
+import { createTwilioSpacePhone } from './phone/twilioSpacePhone.js';
+import { SpaceHub } from './spaces/hub.js';
+import { SpaceStore } from './spaces/store.js';
 
 // Everything is created at startup, so a missing key fails here and not in
 // the middle of an emergency.
 const provider = createProvider();
 const planner = createProvider(undefined, 'medium');
+// People wait for a plan on the page, so the fastest AI goes first here.
+const order = process.env.AI_PROVIDER ?? 'groq';
+const requestPlanner = createProvider(process.env.GROQ_API_KEY ? [...new Set(['groq', ...order.split(',').map((n) => n.trim())])].join(',') : order, 'medium');
 const db = openDatabase();
 const hub = new CircleHub({ db, phoneFor: (id, family) => new TwilioPhone(id, family) });
 const imported = hub.importOldFamily();
 const accounts = new AccountStore(db);
-const server = createApp({ hub, provider, planner, accounts });
+const spaces = new SpaceHub({ store: new SpaceStore(db), phone: createTwilioSpacePhone(), publicUrl: config.publicUrl });
+const server = createApp({ hub, provider, planner, accounts, spaces, requestPlanner });
 
 server.listen(config.port, () => {
   hub.start();
+  spaces.start();
   console.log(`Huddle backend on http://localhost:${String(config.port)} (Twilio account: ${config.accountLabel})`);
   console.log(`Public URL: ${config.publicUrl}`);
   console.log(`AI: ${provider.name} (${provider.model}), language: ${config.voice.language}`);

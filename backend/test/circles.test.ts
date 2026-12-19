@@ -20,6 +20,9 @@ Object.assign(process.env, {
   TWILIO_PHONE_NUMBER: '+15005550006',
 });
 const { createApiRouter } = await import('../src/routes/api.js');
+const { SpaceHub } = await import('../src/spaces/hub.js');
+const { SpaceStore } = await import('../src/spaces/store.js');
+const { Requests } = await import('../src/spaces/requests.js');
 
 const emergency = {
   when: { trigger: 'emergency' },
@@ -53,7 +56,9 @@ const app = express();
 const accounts = new AccountStore(db);
 // A family from before accounts, waiting for its first owner.
 const oldCircle = hub.create('Old circle', null);
-app.use('/api', createApiRouter({ hub, planner, accounts }));
+const noPhone = { text: () => Promise.resolve(), call: () => Promise.resolve() };
+const spaces = new SpaceHub({ store: new SpaceStore(db), phone: noPhone, publicUrl: 'https://huddle.test' });
+app.use('/api', createApiRouter({ hub, planner, accounts, spaces, requests: new Requests(spaces, planner) }));
 const server = createServer(app);
 let base = '';
 

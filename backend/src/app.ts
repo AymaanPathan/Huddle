@@ -1,6 +1,8 @@
 import type { AccountStore } from './accounts/accounts.js';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { AiProvider } from './ai/providers/types.js';
 import type { CircleHub } from './circles/hub.js';
@@ -8,7 +10,13 @@ import { verifyTwilioSignature } from './middleware/twilioSignature.js';
 import { attachRelayServer } from './relay/server.js';
 import { createApiRouter } from './routes/api.js';
 import { createFamilyRouter } from './routes/family.js';
+import { createSpacePhoneRouter } from './routes/spacePhone.js';
 import { createVoiceRouter } from './routes/voice.js';
+import type { SpaceHub } from './spaces/hub.js';
+import { Requests } from './spaces/requests.js';
+
+/** The built web page (`npm run build` in the frontend folder), so links in texts open on any phone. */
+const WEB_PAGE = fileURLToPath(new URL('../../frontend/dist', import.meta.url));
 
 export interface AppOptions {
   hub: CircleHub;
@@ -17,11 +25,15 @@ export interface AppOptions {
   /** Writes workflows: must be careful. */
   planner: AiProvider;
   accounts: AccountStore;
+  spaces: SpaceHub;
+  /** Plans requests in spaces: must be fast. */
+  requestPlanner: AiProvider;
 }
 
 /** Twilio's webhooks, the AI's live calls, and the API for the family page. */
-export function createApp({ hub, provider, planner, accounts }: AppOptions): Server {
+export function createApp({ hub, provider, planner, accounts, spaces, requestPlanner }: AppOptions): Server {
   const app = express();
+  const requests = new Requests(spaces, requestPlanner);
   app.disable('x-powered-by');
   app.get('/health', (_req, res) => {
     res.json({ ok: true });
@@ -30,7 +42,9 @@ export function createApp({ hub, provider, planner, accounts }: AppOptions): Ser
   const twilioForm = express.urlencoded({ extended: false }); // Twilio webhooks are form-encoded
   app.use('/voice', twilioForm, verifyTwilioSignature, createVoiceRouter(hub));
   app.use('/family', twilioForm, verifyTwilioSignature, createFamilyRouter(hub));
-  app.use('/api', createApiRouter({ hub, planner, accounts }));
+  app.use('/spaces', twilioForm, verifyTwilioSignature, createSpacePhoneRouter(spaces, requests));
+  app.use('/api', createApiRouter({ hub, planner, accounts, spaces, requests }));
+  if (existsSync(WEB_PAGE)) app.use(express.static(WEB_PAGE));
 
   const server = createServer(app);
   attachRelayServer(server, { provider, hub });

@@ -9,7 +9,10 @@ import { draftPlan } from '../care/planner.js';
 import type { Circle, CircleHub } from '../circles/hub.js';
 import { config } from '../config.js';
 import type { ActivityView, CircleDetail, CircleSummary, DraftResponse, RunView, SetupState, WorkflowView } from '../dashboard/types.js';
+import type { SpaceHub } from '../spaces/hub.js';
+import type { Requests } from '../spaces/requests.js';
 import { authorOf, change, createPeopleRouter } from './circle.js';
+import { createSpacesRouter } from './spaces.js';
 
 const Name = z.string().trim().min(1, 'Give it a name.').max(60, 'That name is too long.');
 const DraftRequest = z.object({
@@ -35,12 +38,14 @@ export interface ApiOptions {
   /** Writes workflows: must be careful. */
   planner: AiProvider;
   accounts: AccountStore;
+  spaces: SpaceHub;
+  requests: Requests;
 }
 
 type CircleRequest = Request<{ circle: string }>;
 
 /** The family's web page: circles, their people, their workflows, and what happened. */
-export function createApiRouter({ hub, planner, accounts }: ApiOptions): Router {
+export function createApiRouter({ hub, planner, accounts, spaces, requests }: ApiOptions): Router {
   const router = Router();
   const drafting = new Set<string>();
 
@@ -52,6 +57,7 @@ export function createApiRouter({ hub, planner, accounts }: ApiOptions): Router 
       if (accounts.count() === 1) hub.claimUnowned(account.id);
     }),
   );
+  router.use(createSpacesRouter(spaces, requests, accounts));
   router.use(requireAccount(accounts));
 
   // ── Circles ────────────────────────────────────────────────
