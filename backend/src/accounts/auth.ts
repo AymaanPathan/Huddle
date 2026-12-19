@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { AccountError, LogInSchema, SESSION_MAX_AGE_MS, SignUpSchema } from './accounts.js';
+import { AccountError, isGuest, LogInSchema, SESSION_MAX_AGE_MS, SignUpSchema } from './accounts.js';
 import type { Account, AccountStore } from './accounts.js';
 
 const COOKIE = 'huddle_session';
 /** Wrong passwords allowed per email before a pause. */
 const MAX_FAILURES = 8;
 const PAUSE_MS = 15 * 60_000;
+/** New guests per hour, for the whole server. */
+const MAX_GUESTS = 120;
 
 /** The signed-in account, set by `requireAccount`. */
 export function accountOf(res: Response): Account {
@@ -38,6 +40,7 @@ export function requireAccount(accounts: AccountStore) {
  */
 export function createAuthRouter(accounts: AccountStore, onSignUp: (account: Account) => void): Router {
   const router = Router();
+  let guests: number[] = [];
   const failures = new Map<string, { count: number; since: number }>();
 
   const startSession = (req: Request, res: Response, account: Account): void => {
@@ -65,6 +68,22 @@ export function createAuthRouter(accounts: AccountStore, onSignUp: (account: Acc
       if (err instanceof AccountError) res.status(409).json({ error: err.message });
       else throw err;
     }
+  });
+
+  /** Try the demo without signing up. */
+  router.post('/guest', (req, res) => {
+    const current = accounts.bySession(tokenOf(req));
+    if (current) {
+      res.json(publicAccount(current));
+      return;
+    }
+    guests = guests.filter((at) => Date.now() - at < 60 * 60_000);
+    if (guests.length >= MAX_GUESTS) {
+      res.status(429).json({ error: 'Many people are trying the demo right now. Create an account to start.' });
+      return;
+    }
+    guests.push(Date.now());
+    startSession(req, res, accounts.createGuest());
   });
 
   router.post('/log-in', (req, res) => {
@@ -100,7 +119,10 @@ export function createAuthRouter(accounts: AccountStore, onSignUp: (account: Acc
   return router;
 }
 
-export type PublicAccount = Pick<Account, 'id' | 'name' | 'email'>;
-const publicAccount = ({ id, name, email }: Account): PublicAccount => ({ id, name, email });
+export type PublicAccount = Pick<Account, 'id' | 'name' | 'email'> & { guest: boolean };
+const publicAccount = (account: Account): PublicAccount => {
+  const { id, name, email } = account;
+  return { id, name, email, guest: isGuest(account) };
+};
 
 export const SESSION_COOKIE = COOKIE;

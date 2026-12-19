@@ -21,6 +21,10 @@ export const LogInSchema = z.object({
   password: z.string().max(200),
 });
 
+const GUEST_DOMAIN = '@guest.invalid';
+/** Someone trying the demo without signing up. They can't reach real people. */
+export const isGuest = (account: Pick<Account, 'email'>): boolean => account.email.endsWith(GUEST_DOMAIN);
+
 /** A mistake the person can fix. The message is shown to them. */
 export class AccountError extends Error {}
 
@@ -41,6 +45,11 @@ export class AccountStore {
       .prepare('INSERT INTO accounts (id, email, name, password, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(account.id, account.email, account.name, hashPassword(input.password), account.createdAt);
     return account;
+  }
+
+  /** An account for trying the demo. Nobody can log in to it again. */
+  createGuest(): Account {
+    return this.signUp({ name: 'Guest', email: `${randomUUID()}${GUEST_DOMAIN}`, password: randomBytes(24).toString('hex') });
   }
 
   /** The account, if the email and password match. */
@@ -76,8 +85,9 @@ export class AccountStore {
     this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
   }
 
+  /** Guests don't count. */
   count(): number {
-    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM accounts').get()?.n ?? 0);
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE email NOT LIKE ?').get(`%${GUEST_DOMAIN}`)?.n ?? 0);
   }
 }
 
