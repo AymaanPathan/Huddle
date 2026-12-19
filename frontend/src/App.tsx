@@ -1,17 +1,32 @@
 import { LogOut } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { auth, onLocked } from './lib/api';
 import type { Me } from './lib/api';
 import { useConnected } from './lib/live';
 import { go, href, useRoute } from './lib/route';
+import type { Route } from './lib/route';
 import { CirclePage } from './pages/CirclePage';
 import { Circles } from './pages/Circles';
 import { SignIn } from './pages/SignIn';
 import { Avatar, Loading } from './ui/bits';
 
+// The street is big, so it loads only when it is opened. It is a simulation, so it needs no account.
+const StreetPage = lazy(() => import('./street/StreetPage').then((m) => ({ default: m.StreetPage })));
+
 export function App() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
   const route = useRoute();
+  if (route.page === 'street') {
+    return (
+      <Suspense fallback={<Loading label="Opening the street" />}>
+        <StreetPage />
+      </Suspense>
+    );
+  }
+  return <Account route={route} />;
+}
+
+function Account({ route }: { route: Exclude<Route, { page: 'street' }> }) {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
 
   useEffect(() => {
     const stop = onLocked(() => {
