@@ -8,6 +8,10 @@ import type { Route } from './lib/route';
 import { CirclePage } from './pages/CirclePage';
 import { Circles } from './pages/Circles';
 import { SignIn } from './pages/SignIn';
+import { spaces } from './spaces/data';
+import { JoinPage } from './spaces/JoinPage';
+import { SpacePage } from './spaces/SpacePage';
+import { SpacesHome } from './spaces/SpacesHome';
 import { Avatar, Loading } from './ui/bits';
 
 // The street is big, so it loads only when it is opened. It is a simulation, so it needs no account.
@@ -42,12 +46,16 @@ function Account({ route }: { route: Exclude<Route, { page: 'street' }> }) {
   }, []);
 
   if (me === undefined) return <Loading label="Opening" />;
+  if (route.page === 'join') return <JoinPage key={route.token} token={route.token} me={me} onMe={setMe} />;
   if (me === null) {
     return (
       <SignIn
-        onDone={(account) => {
-          setMe(account);
-          go({ page: 'circles' });
+        onDone={setMe}
+        onDemo={async () => {
+          const guest = await auth.guest();
+          const { id } = await spaces.demo();
+          go({ page: 'space', id, tab: 'world' });
+          setMe(guest);
         }}
       />
     );
@@ -57,18 +65,30 @@ function Account({ route }: { route: Exclude<Route, { page: 'street' }> }) {
     <div className="app">
       <TopBar
         me={me}
-        crumb={route.page === 'circle'}
+        route={route}
         onLogOut={() => {
           void auth.logOut().finally(() => {
+            go({ page: 'spaces' });
             setMe(null);
           });
         }}
       />
-      {route.page === 'circles' ? (
+      {route.page === 'spaces' && (
+        <main className="main">
+          <SpacesHome guest={me.guest} />
+        </main>
+      )}
+      {route.page === 'space' && (
+        <main className="main-space">
+          <SpacePage key={route.id} id={route.id} tab={route.tab} />
+        </main>
+      )}
+      {route.page === 'circles' && (
         <main className="main">
           <Circles />
         </main>
-      ) : (
+      )}
+      {route.page === 'circle' && (
         <main className="main-world">
           <CirclePage key={route.id} route={route} />
         </main>
@@ -77,30 +97,49 @@ function Account({ route }: { route: Exclude<Route, { page: 'street' }> }) {
   );
 }
 
-function TopBar({ me, crumb, onLogOut }: { me: Me; crumb: boolean; onLogOut: () => void }) {
-  const connected = useConnected();
+function TopBar({ me, route, onLogOut }: { me: Me; route: Route; onLogOut: () => void }) {
   return (
     <header className="topbar">
-      <a className="brand" href={href({ page: 'circles' })}>
+      <a className="brand" href={href({ page: 'spaces' })}>
         <span className="brand-mark" aria-hidden="true" />
         huddle
       </a>
-      {crumb && (
+      {route.page === 'space' && (
+        <a className="crumb" href={href({ page: 'spaces' })}>
+          All spaces
+        </a>
+      )}
+      {route.page === 'circle' && (
         <a className="crumb" href={href({ page: 'circles' })}>
           All circles
         </a>
       )}
-      <span className={connected ? 'status status-on' : 'status'} title={connected ? 'Updates live' : 'Reconnecting to Huddle'}>
-        <span className="status-dot" />
-        {connected ? 'Live' : 'Offline'}
-      </span>
-      <span className="me" title={me.email}>
-        <Avatar name={me.name} size={28} />
-        <span>{me.name}</span>
-      </span>
-      <button type="button" className="icon-button" aria-label="Log out" title="Log out" onClick={onLogOut}>
-        <LogOut size={16} />
-      </button>
+      {route.page === 'circle' || route.page === 'circles' ? <CircleStatus /> : <span className="push-right" />}
+      {me.guest ? (
+        <button type="button" className="btn btn-primary btn-small" onClick={onLogOut}>
+          Create an account
+        </button>
+      ) : (
+        <>
+          <span className="me" title={me.email}>
+            <Avatar name={me.name} size={28} />
+            <span>{me.name}</span>
+          </span>
+          <button type="button" className="icon-button" aria-label="Log out" title="Log out" onClick={onLogOut}>
+            <LogOut size={16} />
+          </button>
+        </>
+      )}
     </header>
+  );
+}
+
+function CircleStatus() {
+  const connected = useConnected();
+  return (
+    <span className={connected ? 'status status-on' : 'status'} title={connected ? 'Updates live' : 'Reconnecting to Huddle'}>
+      <span className="status-dot" />
+      {connected ? 'Live' : 'Offline'}
+    </span>
   );
 }
