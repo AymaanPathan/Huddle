@@ -164,18 +164,18 @@ function PersonForm({ circle, person, onDone }: { circle: CircleDetail; person: 
   return (
     <form className="sheet-body" onSubmit={submit}>
       <Section title="Identity">
-        <Field label="Name" value={form.name} onChange={set('name')} placeholder="Priya" autoFocus={!person} />
+        <Field label="Name" value={form.name} onChange={set('name')} placeholder="Mia" autoFocus={!person} />
         <Field label="Who they are" value={form.relation} onChange={set('relation')} placeholder="Daughter, neighbour, driver…" />
         <Field
           label="Phone"
           type="tel"
           value={form.phone}
           onChange={set('phone')}
-          placeholder={person?.phone ? `Saved · ends in ${person.phone}` : '+91 98765 43210'}
+          placeholder={person?.phone ? `Saved · ends in ${person.phone}` : '+1 555 010 0123'}
           hint={person?.phone ? 'Leave empty to keep it.' : 'With country code. Huddle calls and texts this.'}
         />
         <Choice label="Language" value={form.language} options={LANGUAGES} onChange={set('language')} hint="For calls and texts to them." />
-        <Field label="City" value={form.city} onChange={set('city')} placeholder="Bengaluru" />
+        <Field label="City" value={form.city} onChange={set('city')} placeholder="Lisbon" />
         <ZoneField value={form.timeZone} onChange={set('timeZone')} />
       </Section>
 

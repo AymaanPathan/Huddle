@@ -86,7 +86,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
               <input
                 value={name}
                 autoComplete="name"
-                placeholder="Rahul"
+                placeholder="Alex"
                 onChange={(e) => {
                   setName(e.target.value);
                 }}

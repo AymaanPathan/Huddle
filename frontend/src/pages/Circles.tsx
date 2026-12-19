@@ -145,7 +145,7 @@ function NewCircle({ onCancel }: { onCancel: () => void }) {
         <span className="field-label">Name it</span>
         <input
           value={name}
-          placeholder="Papa's circle"
+          placeholder="Dad's circle"
           autoFocus
           onChange={(e) => {
             setName(e.target.value);

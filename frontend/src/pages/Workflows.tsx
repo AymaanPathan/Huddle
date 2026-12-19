@@ -107,8 +107,8 @@ function routeOf(plan: CarePlan, label: string): Focus {
 
 function examples(circle: CircleDetail): string[] {
   const [a, b] = circle.people.map((p) => p.name);
-  const who = circle.parent.address || 'Papa';
-  const first = a ?? 'Priya';
+  const who = circle.parent.address || 'Dad';
+  const first = a ?? 'Mia';
   const second = b ?? first;
   return [
     `If ${who} falls or feels unwell, call ${second} first because they live close. If nobody answers, call everyone.`,
@@ -195,7 +195,7 @@ function Composer({ circle, workflow, canCancel, onClose }: { circle: CircleDeta
               rows={4}
               maxLength={2000}
               disabled={busy !== null}
-              placeholder={workflow ? 'What should change? e.g. “Also call Rahul if nobody answers.”' : 'Describe what should happen, and who should do it…'}
+              placeholder={workflow ? 'What should change? e.g. “Also call Marcus if nobody answers.”' : 'Describe what should happen, and who should do it…'}
               onChange={(e) => {
                 setPrompt(e.target.value);
               }}
