@@ -19,7 +19,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
@@ -75,12 +75,15 @@ export interface Me {
   id: string;
   name: string;
   email: string;
+  /** Trying the demo without an account. */
+  guest: boolean;
 }
 
 export const auth = {
   me: () => request<Me>('GET', '/auth/me'),
   signUp: (name: string, email: string, password: string) => request<Me>('POST', '/auth/sign-up', { name, email, password }),
   logIn: (email: string, password: string) => request<Me>('POST', '/auth/log-in', { email, password }),
+  guest: () => request<Me>('POST', '/auth/guest', {}),
   logOut: () => request('POST', '/auth/log-out', {}),
 };
 
