@@ -2,6 +2,7 @@ import { useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { roundNormals } from './leaves.ts';
 import { SUN_LIGHT } from './light.ts';
 import { addWind, makeMaterials, makeSky, skyLight } from './looks.ts';
 import { buildTown, PLANTS, randomFrom, SUN } from './town.ts';
@@ -149,16 +150,6 @@ function Plants({ kind }: { kind: Plant['kind'] }) {
     return result;
   }, [scene, kind]);
   return <primitive object={group} />;
-}
-
-function roundNormals(geometry: THREE.BufferGeometry): void {
-  geometry.computeBoundingBox();
-  const center = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
-  const position = geometry.getAttribute('position');
-  const normals = new Float32Array(position.count * 3);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) v.fromBufferAttribute(position, i).sub(center).normalize().toArray(normals, i * 3);
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
 }
 
 /** Real blades of grass near the square and in Dad's garden. */
