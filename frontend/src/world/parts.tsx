@@ -54,7 +54,7 @@ interface HouseProps {
   /** Lights on inside. */
   lit: boolean;
   big?: boolean;
-  glow?: 'red' | 'green' | 'ember' | null;
+  glow?: 'red' | 'green' | 'accent' | null;
   onPick?: () => void;
   children?: ReactNode;
 }
@@ -106,7 +106,7 @@ export function House({ pos, facing, hue, night, lit, big, glow, onPick, childre
   );
 }
 
-const GLOW = { red: '#ff4d57', green: '#4fe39a', ember: '#ff7a3d' } as const;
+const GLOW = { red: '#ff4d57', green: '#4fe39a', accent: '#2748e8' } as const;
 
 /** A pulsing ring on the ground. */
 export function GlowRing({ color, radius }: { color: keyof typeof GLOW; radius: number }) {

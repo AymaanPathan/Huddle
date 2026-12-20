@@ -11,6 +11,8 @@ import { Scenery } from './Scenery.tsx';
 import { clockText, PEOPLE, PERSON_IDS, SCENARIOS, Story } from './story.ts';
 import type { Call, PersonId, Task, View } from './story.ts';
 import { groundAt } from './town.ts';
+import '@fontsource-variable/bricolage-grotesque/wght.css';
+import '@fontsource-variable/figtree/wght.css';
 import './street.css';
 
 // The signs are painted onto the buildings, so their letters must be ready first.

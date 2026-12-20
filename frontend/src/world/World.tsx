@@ -137,7 +137,7 @@ export function World({ circle, runs, focus, onPick }: WorldProps) {
               hue={s.hue}
               night={night}
               lit={state !== 'asleep'}
-              glow={state === 'said-yes' ? 'green' : state === 'ringing' ? 'ember' : null}
+              glow={state === 'said-yes' ? 'green' : state === 'ringing' ? 'accent' : null}
               onPick={() => {
                 onPick(s.person.id);
               }}

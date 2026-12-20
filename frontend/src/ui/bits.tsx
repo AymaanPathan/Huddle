@@ -111,6 +111,6 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
   );
 }
 
-export function Pulse({ tone = 'ember' }: { tone?: 'ember' | 'green' | 'red' }) {
+export function Pulse({ tone = 'accent' }: { tone?: 'accent' | 'green' | 'red' }) {
   return <span className={`pulse pulse-${tone}`} aria-hidden="true" />;
 }
