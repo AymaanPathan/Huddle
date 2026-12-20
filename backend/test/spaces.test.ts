@@ -302,12 +302,15 @@ test('the demo shows every state, and plays itself', () => {
   const { hub, clock } = setup();
   const demo = createDemo(hub, { id: 'acc-guest', name: 'You' }, 'UTC');
   const status = (): string[] => [...demo.tasks.values()].map((t) => t.status);
-  assert.deepEqual(status(), ['done', 'accepted', 'waiting', 'asking', 'stuck']);
+  const prepared = [...Array<string>(6).fill('done'), 'accepted', 'waiting', 'asking', 'stuck'];
+  assert.deepEqual(status(), prepared);
+  const helped = hub.view(demo, hub.owner(demo)).members.map((m) => `${m.name} ${String(m.helped)}`);
+  assert.deepEqual(helped, ['You 0', 'Dad 0', 'Jack 0', 'Daniel 1', 'Bob 2', 'Rosa 3']);
   for (let i = 0; i < 60; i++) {
     clock.now = new Date(clock.now.getTime() + 1000);
     hub.tick();
   }
-  assert.deepEqual(status(), ['done', 'accepted', 'waiting', 'asking', 'stuck'], 'the prepared tasks wait for the visitor');
+  assert.deepEqual(status(), prepared, 'the prepared tasks wait for the visitor');
   const jack = [...demo.members.values()].find((m) => m.name === 'Jack');
   assert.ok(jack);
   const task = first(tasksOf(demo, hub.addPlan(demo, { title: 'New', steps: [step('New', [jack])] }, null, { start: true })));

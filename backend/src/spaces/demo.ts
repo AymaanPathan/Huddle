@@ -49,9 +49,19 @@ export function createDemo(hub: SpaceHub, owner: { id: string; name: string }, t
     return found;
   };
 
-  start('Water the plants', [step("Water Dad's plants", [id('Rosa')], { skill: 'has a spare key' })]);
-  hub.answer(space, task("Water Dad's plants"), who('Rosa'), 'yes');
-  hub.finish(space, task("Water Dad's plants"), who('Rosa'));
+  const finished: [string, Name][] = [
+    ["Water Dad's plants", 'Rosa'],
+    ['Feed the cat', 'Rosa'],
+    ["Collect Dad's prescription", 'Rosa'],
+    ['Return the library books', 'Bob'],
+    ['Pick up the parcel', 'Bob'],
+    ['Change the hallway bulb', 'Daniel'],
+  ];
+  for (const [title, name] of finished) {
+    start(title, [step(title, [id(name)])]);
+    hub.answer(space, task(title), who(name), 'yes');
+    hub.finish(space, task(title), who(name));
+  }
 
   start('Dentist visit', [
     step('Drive Dad to the dentist', [id('Bob'), id('Jack')], { skill: 'driving', details: 'Riverside Dental, 12 Mill Road', due: { day: 1, time: '11:00' } }),
@@ -64,6 +74,18 @@ export function createDemo(hub: SpaceHub, owner: { id: string; name: string }, t
   start('Printer', [step("Set up Dad's new printer", [id('Jack')], { skill: 'computers' })]);
   hub.answer(space, task("Set up Dad's new printer"), who('Jack'), 'no');
 
+  hub.saveWorkflow(space, null, {
+    name: "Dad's weekly shop",
+    prompt:
+      'Every Saturday at 9:00 ask Dad to write a shopping list, or Rosa if he can’t. Then ask Bob to buy the groceries, or Rosa if he can’t, and at the same time ask Jack to collect the prescription, or Daniel. When both are done, ask Rosa to put everything away.',
+    steps: [
+      step('Write the shopping list', [id('Dad'), id('Rosa')], { due: { day: 0, time: '10:00' } }),
+      step('Buy the groceries', [id('Bob'), id('Rosa')], { skill: 'shopping', due: { day: 0, time: '13:00' }, after: [0] }),
+      step('Collect the prescription', [id('Jack'), id('Daniel')], { skill: 'driving', due: { day: 0, time: '13:00' }, after: [0] }),
+      step('Put everything away', [id('Rosa'), id('Jack')], { skill: 'has a spare key', due: { day: 0, time: '16:00' }, after: [1, 2] }),
+    ],
+    repeat: { days: [6], time: '09:00' },
+  });
   hub.saveWorkflow(space, null, {
     name: 'Bins out',
     prompt: 'Every Tuesday at 19:00 ask Rosa to put the bins out. If she can’t, ask Jack.',

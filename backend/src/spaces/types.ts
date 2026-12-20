@@ -46,6 +46,8 @@ export interface PlanStep {
   due: { day: number; time: string } | null;
   /** Earlier steps (by position, from 0) that must be done first. */
   after: number[];
+  /** Where it stands on the workflow canvas, if someone moved it. */
+  at?: { x: number; y: number } | undefined;
 }
 
 export interface Plan {
@@ -150,6 +152,8 @@ export type MemberView = Omit<Member, 'phone' | 'accountId' | 'invite'> & {
   /** By their own stated hours. */
   available: boolean;
   availableFrom: string | null;
+  /** Tasks they finished in the last 30 days. */
+  helped: number;
   /** Only the owner sees this. */
   inviteToken: string | null;
 };

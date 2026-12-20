@@ -24,6 +24,8 @@ export class SpaceError extends Error {}
 /** How long Huddle waits for an answer before it counts as silence. */
 export const REPLY_MS = 15 * 60_000;
 const INVITE_MS = 14 * 86_400_000;
+/** How far back the world counts what someone did. */
+const HELPED_MS = 30 * 86_400_000;
 /** A workflow missed by more than this (the server was off) waits for its next day. */
 const WORKFLOW_LATE_MINUTES = 30;
 const FINISHED_SHOWN_MS = 24 * 60 * 60_000;
@@ -384,6 +386,12 @@ export class SpaceHub {
     const { date } = localNow(space.info.timeZone, at);
     const planId = randomUUID();
     const ids = plan.steps.map(() => randomUUID());
+    const dueOf = (step: PlanStep): string | null => {
+      if (!step.due) return null;
+      const due = instantOf(space.info.timeZone, date, step.due.time, step.due.day);
+      // A workflow started by hand in the evening can't be done by this morning.
+      return options.workflowId && due <= at ? null : due.toISOString();
+    };
     plan.steps.forEach((step, i) => {
       this.saveTask(space, {
         id: ids[i] ?? '',
@@ -395,7 +403,7 @@ export class SpaceHub {
         skill: step.skill,
         people: [...new Set(step.people)],
         after: step.after.map((a) => ids[a] ?? ''),
-        due: step.due ? instantOf(space.info.timeZone, date, step.due.time, step.due.day).toISOString() : null,
+        due: dueOf(step),
         status: 'draft',
         holder: null,
         tries: [],
@@ -884,6 +892,7 @@ export class SpaceHub {
     const isOwner = me.accountId === ownerId;
     const isShown = (t: Task): boolean =>
       isOpen(t) || (t.status === 'done' && at.getTime() - Date.parse(t.doneAt ?? t.updatedAt) < FINISHED_SHOWN_MS);
+    const finished = [...space.tasks.values()].filter((t) => t.status === 'done' && at.getTime() - Date.parse(t.doneAt ?? t.updatedAt) < HELPED_MS);
     return {
       ...info,
       autoplay: autoplaySince !== null,
@@ -898,6 +907,7 @@ export class SpaceHub {
           hasLogin: accountId !== null,
           isOwner: accountId === ownerId,
           available,
+          helped: finished.filter((t) => t.doneBy === m.id).length,
           availableFrom: available || m.status !== 'joined' ? null : (freeFrom(m.hours, m.timeZone, at)?.toISOString() ?? null),
           inviteToken: isOwner ? (invite?.token ?? null) : null,
         };

@@ -19,6 +19,7 @@ export const StepSchema = z.object({
   people: z.array(z.string()).min(1, 'Choose who to ask.').max(20),
   due: z.object({ day: z.number().int().min(0).max(60), time: TimeSchema }).nullable().default(null),
   after: z.array(z.number().int().min(0)).default([]),
+  at: z.object({ x: z.number(), y: z.number() }).optional(),
 });
 export const WorkflowSchema = z.object({
   name: z.string().trim().min(1, 'Give it a name.').max(60),
