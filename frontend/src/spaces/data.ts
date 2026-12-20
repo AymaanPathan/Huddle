@@ -78,7 +78,7 @@ export const actionsFor = (id: string) => {
     askPerson: (task: string, member: string) => request('POST', `${at}/tasks/${task}/ask`, { member }),
     dropTask: (task: string) => request('DELETE', `${at}/tasks/${task}`),
     saveWorkflow: (workflow: string | null, input: WorkflowInput) =>
-      workflow ? request('PUT', `${at}/workflows/${workflow}`, input) : request('POST', `${at}/workflows`, input),
+      workflow ? request<{ id: string }>('PUT', `${at}/workflows/${workflow}`, input) : request<{ id: string }>('POST', `${at}/workflows`, input),
     setWorkflow: (workflow: string, enabled: boolean) => request('PATCH', `${at}/workflows/${workflow}`, { enabled }),
     deleteWorkflow: (workflow: string) => request('DELETE', `${at}/workflows/${workflow}`),
     runWorkflow: (workflow: string) => request('POST', `${at}/workflows/${workflow}/run`),
