@@ -1,18 +1,18 @@
-import { motion } from 'motion/react';
-import { ArrowRight, FlaskConical, Users } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { messageOf } from '../lib/api';
 import { go, href } from '../lib/route';
-import { Avatar } from '../ui/bits';
+import { Sheet } from '../ui/bits';
 import { Alert, Choice, Field } from '../ui/fields';
 import { spaces } from './data';
 import type { SpaceSummary } from './data';
 import { useAction } from './parts';
+import { plotsFor } from './plots';
 import './spaces.css';
 
-const open = (id: string, tab: 'world' | 'people' = 'world') => {
-  go({ page: 'space', id, tab });
+const open = (id: string) => {
+  go({ page: 'space', id, tab: 'world' });
 };
 
 export function SpacesHome({ guest }: { guest: boolean }) {
@@ -45,74 +45,58 @@ export function SpacesHome({ guest }: { guest: boolean }) {
   const oldDemo = list?.find((s) => s.demo);
 
   return (
-    <div className="page spaces-home">
-      <header className="hero">
-        <h1>
-          Say what you need. <em>The right person</em> does it.
-        </h1>
-        <p className="lede">
-          A Huddle space is you and the people you count on. Huddle asks them by text or phone, finds someone else when they can’t, and shows you who is
-          doing what.
-        </p>
+    <div className="spaces-home">
+      <header className="space-head">
+        <div>
+          <h1>Your spaces</h1>
+          <p>A space is you and the people you count on. Each one has its own world.</p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setCreating(true);
+          }}
+        >
+          <Plus size={15} /> Create a space
+        </button>
       </header>
       {failed && <Alert>{failed}</Alert>}
 
-      {mine.length > 0 && (
-        <section className="space-list">
-          <h2>Your spaces</h2>
-          {mine.map((s) => (
-            <a key={s.id} className="space-row" href={href({ page: 'space', id: s.id, tab: 'world' })}>
-              <strong>{s.name}</strong>
-              <span className="faces">
-                {s.people.slice(0, 6).map((p) => (
-                  <Avatar key={p.id} name={p.name} size={30} />
-                ))}
-                {s.people.length > 6 && <small>+{s.people.length - 6}</small>}
-              </span>
-              <span className="space-row-state">
-                {s.needsYou > 0 ? <b>{s.needsYou} need you</b> : s.open > 0 ? `${s.open} open` : 'All quiet'}
-                <span className={s.live ? 'mode live' : 'mode'}>{s.live ? 'Live' : 'Practice'}</span>
-              </span>
-              <ArrowRight size={18} />
-            </a>
-          ))}
-        </section>
-      )}
-
-      <div className="two-ways">
-        {creating ? (
-          <NewSpace
-            guest={guest}
-            onCancel={() => {
-              setCreating(false);
+      <div className="space-cards">
+        {mine.map((s) => (
+          <a key={s.id} className="space-card" href={href({ page: 'space', id: s.id, tab: 'world' })}>
+            <Skyline people={s.people.length} />
+            <strong>{s.name}</strong>
+            <span>
+              {s.people.length} {s.people.length === 1 ? 'person' : 'people'} · {s.live ? 'Live' : 'Practice'}
+            </span>
+            <b className={s.needsYou > 0 ? 'hot' : ''}>{s.needsYou > 0 ? `${String(s.needsYou)} need you` : s.open > 0 ? `${String(s.open)} open` : 'All quiet'}</b>
+          </a>
+        ))}
+        {list && mine.length === 0 && (
+          <button
+            type="button"
+            className="space-card empty-card"
+            onClick={() => {
+              setCreating(true);
             }}
-          />
-        ) : (
-          <motion.section layout className="way main-way">
-            <Users size={26} />
-            <h2>Create a Huddle space</h2>
-            <p>Add the people you usually ask: family, friends, a neighbour. As many as you like, for any kind of task.</p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setCreating(true);
-              }}
-            >
-              Create a space
-            </button>
-          </motion.section>
+          >
+            <Skyline people={0} />
+            <strong>Create your first space</strong>
+            <span>Name it, and its world is built. Then add family, friends or a neighbour.</span>
+          </button>
         )}
-        <section className="way">
-          <FlaskConical size={26} />
-          <h2>Try the demo</h2>
-          <p>A ready-made family with tasks already under way. The people are made up and answer by themselves. Nothing is sent.</p>
+        <section className="space-card demo-card">
+          <Skyline people={6} />
+          <strong>Demo family</strong>
+          <span>Five made-up people with tasks under way. They answer by themselves, and nothing is sent.</span>
           {demo.error && <Alert>{demo.error}</Alert>}
           <div className="row">
             {oldDemo && (
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-ghost btn-small"
                 onClick={() => {
                   open(oldDemo.id);
                 }}
@@ -122,7 +106,7 @@ export function SpacesHome({ guest }: { guest: boolean }) {
             )}
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost btn-small"
               disabled={demo.busy}
               onClick={() => {
                 demo.run(async () => {
@@ -140,11 +124,34 @@ export function SpacesHome({ guest }: { guest: boolean }) {
           Looking for the circles you made before? <a href={href({ page: 'circles' })}>They are still here.</a>
         </p>
       )}
+      <Sheet
+        open={creating}
+        title="Create a space"
+        onClose={() => {
+          setCreating(false);
+        }}
+      >
+        <NewSpace guest={guest} />
+      </Sheet>
     </div>
   );
 }
 
-function NewSpace({ guest, onCancel }: { guest: boolean; onCancel: () => void }) {
+/** A small plan of the space's world: one plot per person, around Huddle. */
+function Skyline({ people }: { people: number }) {
+  const plots = plotsFor(Math.min(24, Math.max(8, people)));
+  const tall = 2 * Math.max(...plots.map((p) => Math.abs(p.z))) + 7;
+  return (
+    <svg className="plan" viewBox={`${String(-tall)} ${String(-tall / 2)} ${String(tall * 2)} ${String(tall)}`} aria-hidden="true">
+      <rect x="-1.5" y="-1.5" width="3" height="3" rx="0.6" className="plan-middle" />
+      {plots.map((p, i) => (
+        <rect key={i} x={p.x - 1.5} y={p.z - 1.5} width="3" height="3" rx="0.6" className={i < people ? 'plan-taken' : 'plan-free'} />
+      ))}
+    </svg>
+  );
+}
+
+function NewSpace({ guest }: { guest: boolean }) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState('');
   const [mode, setMode] = useState<'practice' | 'live'>('practice');
@@ -152,12 +159,11 @@ function NewSpace({ guest, onCancel }: { guest: boolean; onCancel: () => void })
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     run(async () => {
-      open((await spaces.create({ name, live: mode === 'live', phone })).id, 'people');
+      open((await spaces.create({ name, live: mode === 'live', phone })).id);
     });
   };
   return (
-    <motion.form layout className="way main-way" onSubmit={submit}>
-      <h2>Create a Huddle space</h2>
+    <form className="sheet-body" onSubmit={submit}>
       <Field label="Name" value={name} placeholder="Home" autoFocus onChange={setName} />
       {!guest && (
         <Choice
@@ -188,12 +194,9 @@ function NewSpace({ guest, onCancel }: { guest: boolean; onCancel: () => void })
       {error && <Alert>{error}</Alert>}
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-          {busy ? 'Creating…' : 'Create and add people'}
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>
-          Cancel
+          {busy ? 'Building…' : 'Create the space'}
         </button>
       </div>
-    </motion.form>
+    </form>
   );
 }

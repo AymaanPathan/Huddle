@@ -12,42 +12,55 @@ export function SignIn({ onDone, onDemo }: { onDone: (me: Me) => void; onDemo: (
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="auth">
-      <motion.div className="auth-story" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <section className="auth-side">
         <span className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          huddle
+          <span>huddle</span>
         </span>
-        <h1>
-          Say what you need. <em>The right person</em> does it.
-        </h1>
-        <p className="lede">
-          Make a space with the people you count on: family, friends, a neighbour. Huddle asks them by text or phone, finds someone else when they can’t,
-          and shows you who is doing what.
-        </p>
-        <div className="row">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={opening}
-            onClick={() => {
-              setOpening(true);
-              onDemo().catch((err: unknown) => {
-                setError(messageOf(err));
-                setOpening(false);
-              });
-            }}
-          >
-            {opening ? 'Opening the demo…' : 'Try the demo without an account'}
-          </button>
+        <div className="auth-card">
+          <AccountForm title="Create your account" onDone={onDone} />
+          <div className="auth-demo">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={opening}
+              onClick={() => {
+                setOpening(true);
+                onDemo().catch((err: unknown) => {
+                  setError(messageOf(err));
+                  setOpening(false);
+                });
+              }}
+            >
+              {opening ? 'Opening the demo…' : 'Try the demo without an account'}
+            </button>
+            {error && <Alert>{error}</Alert>}
+          </div>
         </div>
-        {error && <Alert>{error}</Alert>}
-      </motion.div>
-      <motion.div className="auth-card" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
-        <AccountForm title="Start your Huddle" onDone={onDone} />
-      </motion.div>
+      </section>
+      <section className="auth-story">
+        <h1>Say what you need. The right person does it.</h1>
+        <p>Huddle asks the people you count on by text or phone, finds someone else when they can’t, and shows you who is doing what.</p>
+        <ol className="auth-run" aria-label="An example">
+          {EXAMPLE.map(([who, text, tone]) => (
+            <li key={text} className={tone}>
+              <strong>{who}</strong>
+              <span>{text}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
   );
 }
+
+const EXAMPLE = [
+  ['You', '“Someone to drive Dad to the dentist tomorrow at 11.”', 'you'],
+  ['Huddle', 'Texts Bob, who drives and is free then', ''],
+  ['Bob', 'Can’t tomorrow', 'no'],
+  ['Huddle', 'Calls Jack, next on the list', ''],
+  ['Jack', 'Yes, I’ll take him', 'yes'],
+] as const;
 
 /** Create an account, or log in. Also used when someone opens an invitation. */
 export function AccountForm({ title, startName = '', onDone }: { title: string; startName?: string; onDone: (me: Me) => void }) {
