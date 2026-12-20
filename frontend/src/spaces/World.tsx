@@ -1,248 +1,417 @@
-import { OrbitControls, useGLTF } from '@react-three/drei';
+import { Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Check, Clock, MessageSquare, TriangleAlert } from 'lucide-react';
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
+import { Plus } from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
+import { Component, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ComponentRef, ReactNode, RefObject } from 'react';
 import * as THREE from 'three';
-import { Avatar, hueOf } from '../ui/bits';
-import { askedOf, moodOf, sortTasks } from './data';
-import type { MemberView, Mood, SpaceView } from './data';
-import { makeSurfaces, placeHomes, placePlants, shapes } from './home';
-import type { Plant, Spot, Surfaces } from './home';
-import { roundNormals } from '../street/leaves';
+import { moodOf } from './data';
+import type { MemberView, SpaceView, TaskView } from './data';
+import { BLOCK, FLOOR, MOST_FLOORS, PLOT, plotsFor, routeTo } from './plots';
+import type { Plot } from './plots';
 
 interface Props {
   view: SpaceView;
   chosen: string | null;
   onPerson: (id: string) => void;
+  /** Given when the viewer may add people: shows the next free plot. */
+  onAdd: (() => void) | null;
+}
+
+const COLOURS = {
+  ground: '#e9ecf0',
+  plot: '#f6f7f9',
+  slab: '#ffffff',
+  glass: '#b4c0ce',
+  street: '#dde2e8',
+  ink: '#171c24',
+  accent: '#2748e8',
+  asking: '#f0a51f',
+  yes: '#1fa871',
+  late: '#e0444b',
+} as const;
+
+type FloorKind = 'glass' | 'asking' | 'yes' | 'late';
+interface FloorInfo {
+  key: string;
+  kind: FloorKind;
+}
+
+const kindOf = (task: TaskView): FloorKind => (task.late ? 'late' : task.status === 'accepted' ? 'yes' : 'asking');
+
+/** A ground floor, one floor for each task they finished, and on top the tasks they have now. */
+function floorsOf(view: SpaceView, member: MemberView): FloorInfo[] {
+  if (member.status !== 'joined') return [];
+  const now = moodOf(view, member).tasks.slice(0, 4);
+  const finished = Math.min(member.helped, MOST_FLOORS - 1 - now.length);
+  return [
+    ...Array.from({ length: finished + 1 }, (_, i): FloorInfo => ({ key: `done-${String(i)}`, kind: 'glass' })),
+    ...now.map((t): FloorInfo => ({ key: t.id, kind: kindOf(t) })),
+  ];
 }
 
 /**
- * One home per person, around Huddle. Nothing here is guessed:
- * a foundation is someone who hasn't joined, lit windows mean they can be asked now,
- * a dashed line waits for an answer, a green line is a yes, and a red line is late.
- * It draws a frame only when something changes.
+ * The huddle as an architect's model. Nothing in it is guessed: an empty plot is someone who hasn't joined,
+ * a plain floor is a finished task, a coloured floor is a task they have now, and a route leads to everyone
+ * Huddle is waiting for or counting on. It only draws a frame when something changes.
  */
 export default function World(props: Props) {
-  const { view, chosen, onPerson } = props;
+  const { view, chosen, onPerson, onAdd } = props;
   const people = view.members.filter((m) => m.status !== 'declined');
   const labels = useRef<HTMLDivElement>(null);
   const compact = people.length > 9;
-  const flat = <FlatWorld {...props} people={people} />;
+  const tags = people.map((m) => <PersonLabel key={m.id} view={view} member={m} chosen={chosen === m.id} compact={compact} onPerson={onPerson} />);
+  const flat = <div className="world-flat">{tags}</div>;
   return (
     <Fallback flat={flat}>
-      <Canvas frameloop="demand" shadows="percentage" dpr={[1, 1.75]} camera={{ fov: 30, near: 1, far: 260, position: [0, 30, 46] }} fallback={flat}>
+      <Canvas flat orthographic frameloop="demand" shadows="percentage" dpr={[1, 2]} camera={{ near: -100, far: 300, position: [40, 42, 40], zoom: 40 }}>
         <Scene {...props} people={people} labels={labels} />
       </Canvas>
       <div className="world-labels" ref={labels}>
-        <MiddleLabel view={view} />
-        {people.map((m) => (
-          <PersonLabel key={m.id} view={view} member={m} chosen={chosen === m.id} compact={compact} onPerson={onPerson} />
-        ))}
+        {tags}
+        {onAdd && (
+          <div className="world-label">
+            <button type="button" className="world-add" onClick={onAdd}>
+              <Plus size={13} /> Add a person
+            </button>
+          </div>
+        )}
       </div>
     </Fallback>
   );
 }
 
-const ICONS: Partial<Record<Mood, ReactNode>> = {
-  asking: <MessageSquare size={12} />,
-  doing: <Check size={12} />,
-  late: <TriangleAlert size={12} />,
-  away: <Clock size={12} />,
-};
-
-function PersonLabel({ view, member, chosen, compact, onPerson }: Omit<Props, 'chosen'> & { member: MemberView; chosen: boolean; compact: boolean }) {
+function PersonLabel({ view, member, chosen, compact, onPerson }: Omit<Props, 'chosen' | 'onAdd'> & { member: MemberView; chosen: boolean; compact: boolean }) {
   const { mood, line, tasks } = moodOf(view, member);
-  const shown = compact ? [] : tasks.slice(0, 2);
+  const first = tasks[0];
   return (
     <div className="world-label">
       <button
         type="button"
-        className={`world-person mood-${mood}${chosen ? ' chosen' : ''}${compact ? ' compact' : ''}`}
-        title={compact ? line : undefined}
+        className={`world-person mood-${mood}${chosen ? ' chosen' : ''}`}
+        title={`${line}. ${String(member.helped)} done in 30 days`}
         onClick={() => {
           onPerson(member.id);
         }}
       >
         <span className="world-name">
-          <Avatar name={member.name} size={22} />
+          <i />
           {member.id === view.me ? 'You' : member.name}
-          {ICONS[mood]}
         </span>
-        {!compact && shown.length === 0 && <small>{line}</small>}
-        {shown.map((t) => (
-          <span key={t.id} className={`world-task is-${t.late ? 'late' : t.status}`}>
-            {t.title}
-          </span>
-        ))}
-        {tasks.length > shown.length && !compact && <small>and {tasks.length - shown.length} more</small>}
+        {!compact && (
+          <small>
+            {first ? first.title : line}
+            {tasks.length > 1 && ` +${String(tasks.length - 1)}`}
+          </small>
+        )}
       </button>
     </div>
   );
 }
 
-function MiddleLabel({ view }: { view: SpaceView }) {
-  const { drafts, mine, moving, done } = sortTasks(view);
-  const needs = drafts.length + mine.length;
-  const asking = moving.filter((t) => t.status === 'asking').length;
-  const line =
-    needs > 0
-      ? `${needs} ${needs === 1 ? 'thing needs' : 'things need'} you`
-      : asking > 0
-        ? `Waiting for ${asking} ${asking === 1 ? 'answer' : 'answers'}`
-        : moving.length > 0
-          ? `${moving.length} under way`
-          : 'All quiet';
-  return (
-    <div className="world-label">
-      <div className={needs > 0 ? 'world-huddle needs' : 'world-huddle'}>
-        <strong>{line}</strong>
-        {done.length > 0 && <small>{done.length} done since yesterday</small>}
-      </div>
-    </div>
-  );
-}
-
-/** Keeps each label above its home. The labels are normal page elements; only their place comes from the 3D world. */
-function PlaceLabels({ labels, people, spots }: { labels: RefObject<HTMLDivElement | null>; people: MemberView[]; spots: Spot[] }) {
-  const at = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera, size }) => {
-    const elements = labels.current?.children;
-    if (!elements) return;
-    for (let i = 0; i < elements.length; i++) {
-      const element = elements[i];
-      const spot = spots[i - 1];
-      if (!(element instanceof HTMLElement)) continue;
-      if (i === 0) at.set(0, 3.1, 0);
-      else if (spot) at.set(spot.x, people[i - 1]?.status === 'joined' ? 5.2 : 1, spot.z);
-      const distance = at.distanceTo(camera.position);
-      at.project(camera);
-      element.style.transform = `translate(${(((at.x + 1) / 2) * size.width).toFixed(1)}px, ${(((1 - at.y) / 2) * size.height).toFixed(1)}px) translate(-50%, -100%)`;
-      // Closer homes cover the ones behind.
-      element.style.zIndex = i === 0 ? '999' : String(Math.round(900 - distance));
-      element.style.visibility = 'visible';
-    }
-  });
-  return null;
-}
-
-function Scene({ view, chosen, onPerson, people, labels }: Props & { people: MemberView[]; labels: RefObject<HTMLDivElement | null> }) {
+function Scene({ view, chosen, onPerson, onAdd, people, labels }: Props & { people: MemberView[]; labels: RefObject<HTMLDivElement | null> }) {
   const invalidate = useThree((s) => s.invalidate);
-  const gl = useThree((s) => s.gl);
-  const surfaces = useMemo(
-    () =>
-      makeSurfaces(() => {
-        invalidate();
-      }),
-    [invalidate],
-  );
-  const spots = useMemo(() => placeHomes(people.length), [people.length]);
-  const reach = (spots.at(-1)?.radius ?? 11) + 4;
-  const built = people.map((p) => p.status).join();
+  const count = people.length + (onAdd ? 1 : 0);
+  const plots = useMemo(() => plotsFor(count), [count]);
+  const towers = people.map((m) => floorsOf(view, m));
+  const tops = plots.map((_, i) => Math.max(0.2, (towers[i]?.length ?? 0) * FLOOR + 0.35));
+  const size = Math.max(...plots.map((p) => Math.max(Math.abs(p.x), Math.abs(p.z))), BLOCK) + BLOCK;
 
-  // The sun stands still, so shadows are only drawn again when a home is built.
   useLayoutEffect(() => {
-    gl.shadowMap.autoUpdate = false;
-    gl.shadowMap.needsUpdate = true;
     invalidate();
-  }, [gl, invalidate, built, spots]);
+  }, [invalidate, view, chosen]);
 
   return (
     <>
-      <hemisphereLight args={['#f3f7ff', '#cbbf9f', 2.1]} />
+      <ambientLight intensity={1.75} />
       <directionalLight
-        position={[-reach * 0.9, reach * 1.35, reach * 1.35]}
-        intensity={3.1}
-        color="#fff1dc"
+        position={[-size * 0.5, size * 1.5, size * 0.9]}
+        intensity={1.7}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-reach - 4}
-        shadow-camera-right={reach + 4}
-        shadow-camera-top={reach + 4}
-        shadow-camera-bottom={-reach - 4}
-        shadow-camera-far={reach * 5}
-        shadow-normalBias={0.06}
-        shadow-radius={3}
+        shadow-mapSize={[4096, 4096]}
+        shadow-camera-left={-size * 1.5}
+        shadow-camera-right={size * 1.5}
+        shadow-camera-top={size * 1.5}
+        shadow-camera-bottom={-size * 1.5}
+        shadow-camera-far={size * 5}
+        shadow-normalBias={0.04}
+        shadow-radius={5}
       />
-      <Ground surfaces={surfaces} reach={reach} />
-      <Middle surfaces={surfaces} />
+      <mesh rotation-x={-Math.PI / 2} receiveShadow>
+        <planeGeometry args={[400, 400]} />
+        <meshLambertMaterial color={COLOURS.ground} />
+      </mesh>
+      <Streets plots={plots} />
+      <Middle />
       {people.map((member, i) => {
-        const spot = spots[i];
+        const plot = plots[i];
         return (
-          spot && (
-            <Home
-              key={member.id}
-              view={view}
-              member={member}
-              spot={spot}
-              surfaces={surfaces}
-              chosen={chosen === member.id}
-              onPerson={onPerson}
-            />
-          )
+          plot && <Building key={member.id} member={member} plot={plot} floors={towers[i] ?? []} order={i} chosen={chosen === member.id} onPerson={onPerson} />
         );
       })}
-      <Suspense fallback={null}>
-        <Plants spots={spots} />
-      </Suspense>
-      <Parcels view={view} people={people} spots={spots} surfaces={surfaces} />
-      <Camera reach={reach} spots={spots} />
-      <PlaceLabels labels={labels} people={people} spots={spots} />
+      {onAdd && plots.at(-1) && <Outline plot={plots.at(-1) ?? { x: 0, z: 0 }} colour="#a9b2bd" />}
+      {people.map((member, i) => {
+        const plot = plots[i];
+        const task = moodOf(view, member).tasks.find((t) => t.late) ?? moodOf(view, member).tasks[0];
+        return plot && task && member.status === 'joined' && <Route key={`${member.id}-${task.id}-${task.status}`} plot={plot} kind={kindOf(task)} lane={((i % 5) - 2) * 0.17} />;
+      })}
+      <Camera plots={plots} />
+      <PlaceLabels labels={labels} plots={plots} tops={tops} />
     </>
   );
 }
 
-const LOOK_FROM = new THREE.Vector3(0, 0.8, 1).normalize();
+/** Flat lanes between the plots, so the routes have something to run along. */
+function Streets({ plots }: { plots: Plot[] }) {
+  const far = Math.max(...plots.map((p) => Math.max(Math.abs(p.x), Math.abs(p.z))), BLOCK) / BLOCK;
+  const long = (far * 2 + 1) * BLOCK + 0.9;
+  const lanes = Array.from({ length: far * 2 + 2 }, (_, i) => (i - far - 0.5) * BLOCK);
+  return lanes.map((at) => (
+    <group key={at}>
+      <mesh position={[at, 0.004, 0]} rotation-x={-Math.PI / 2} receiveShadow>
+        <planeGeometry args={[0.9, long]} />
+        <meshLambertMaterial color={COLOURS.street} />
+      </mesh>
+      <mesh position={[0, 0.006, at]} rotation-x={-Math.PI / 2} receiveShadow>
+        <planeGeometry args={[long, 0.9]} />
+        <meshLambertMaterial color={COLOURS.street} />
+      </mesh>
+    </group>
+  ));
+}
 
-/** Fits every home and its label in the picture, until someone turns it themselves. */
-function Camera({ reach, spots }: { reach: number; spots: Spot[] }) {
+/** Window frames, drawn once and tinted by each floor's colour. */
+const windows = (() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 32;
+  const draw = canvas.getContext('2d');
+  if (draw) {
+    draw.fillStyle = '#ffffff';
+    draw.fillRect(0, 0, 256, 32);
+    draw.fillStyle = '#c3c8ce';
+    for (let x = 0; x < 256; x += 32) draw.fillRect(x, 0, 4, 32);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+})();
+
+/** Huddle's mark, standing in the middle. */
+function Middle() {
+  return (
+    <group>
+      <RoundedBox args={[PLOT, 0.1, PLOT]} radius={0.05} position={[0, 0.05, 0]} receiveShadow>
+        <meshLambertMaterial color={COLOURS.plot} />
+      </RoundedBox>
+      {(
+        [
+          [0.62, 0.62, 0.5, COLOURS.ink],
+          [-0.62, 0.62, 0.5, COLOURS.ink],
+          [0, -0.55, 1.05, COLOURS.accent],
+        ] as const
+      ).map(([x, z, tall, colour]) => (
+        <RoundedBox key={`${String(x)}${String(z)}`} args={[1.05, tall, 1.05]} radius={0.1} position={[x, tall / 2 + 0.1, z]} castShadow receiveShadow>
+          <meshLambertMaterial color={colour} />
+        </RoundedBox>
+      ))}
+    </group>
+  );
+}
+
+const ease = (t: number) => 1 - (1 - t) ** 3;
+
+/** Grows out of the ground once, then rests. */
+function Rise({ y, delay, children }: { y: number; delay: number; children: ReactNode }) {
+  const still = useReducedMotion();
+  const group = useRef<THREE.Group>(null);
+  const at = useRef(-delay);
+  useFrame((state, passed) => {
+    if (!group.current || at.current >= 1) return;
+    at.current = still ? 1 : Math.min(1, at.current + Math.min(passed, 0.04) / 0.55);
+    const grown = ease(Math.max(0, at.current));
+    group.current.scale.set(1, Math.max(0.001, grown), 1);
+    group.current.position.y = y * grown;
+    group.current.visible = grown > 0;
+    state.invalidate();
+  });
+  useFrame(() => {
+    // A floor below may have come or gone.
+    if (group.current && at.current >= 1) group.current.position.y = y;
+  });
+  return (
+    <group ref={group} visible={false}>
+      {children}
+    </group>
+  );
+}
+
+interface BuildingProps {
+  member: MemberView;
+  plot: Plot;
+  floors: FloorInfo[];
+  order: number;
+  chosen: boolean;
+  onPerson: (id: string) => void;
+}
+
+function Building({ member, plot, floors, order, chosen, onPerson }: BuildingProps) {
+  // A little different for everyone, and always the same for one person.
+  const seed = Array.from(member.name).reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+  const wide = 1.65 + (seed % 4) * 0.12;
+  const deep = 1.65 + (Math.floor(seed / 4) % 4) * 0.12;
+  const handlers = {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      e.stopPropagation();
+      if (e.delta < 5) onPerson(member.id);
+    },
+    onPointerOver: () => {
+      document.body.style.cursor = 'pointer';
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = '';
+    },
+  };
+  if (member.status !== 'joined') {
+    return (
+      <group {...handlers}>
+        <Outline plot={plot} colour={chosen ? COLOURS.accent : '#8b96a3'} />
+        <mesh position={[plot.x, 0.01, plot.z]} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[PLOT, PLOT]} />
+          <meshLambertMaterial color="#eef0f3" />
+        </mesh>
+      </group>
+    );
+  }
+  return (
+    <group position={[plot.x, 0, plot.z]} {...handlers}>
+      <RoundedBox args={[PLOT, 0.1, PLOT]} radius={0.05} position={[0, 0.05, 0]} receiveShadow>
+        <meshLambertMaterial color={chosen ? COLOURS.accent : COLOURS.plot} />
+      </RoundedBox>
+      {floors.map((floor, i) => (
+        <Rise key={floor.key} y={0.1 + i * FLOOR} delay={Math.min(order * 0.12, 0.8) + i * 0.12}>
+          <mesh position={[0, (FLOOR - 0.12) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[wide - 0.16, FLOOR - 0.12, deep - 0.16]} />
+            <meshLambertMaterial map={windows} color={COLOURS[floor.kind]} />
+          </mesh>
+          <RoundedBox args={[wide, 0.12, deep]} radius={0.03} position={[0, FLOOR - 0.06, 0]} castShadow receiveShadow>
+            <meshLambertMaterial color={COLOURS.slab} />
+          </RoundedBox>
+        </Rise>
+      ))}
+    </group>
+  );
+}
+
+function Outline({ plot, colour }: { plot: Plot; colour: string }) {
+  const h = PLOT / 2;
+  const points = [
+    [-h, -h],
+    [h, -h],
+    [h, h],
+    [-h, h],
+    [-h, -h],
+  ].map(([x = 0, z = 0]) => [plot.x + x, 0.04, plot.z + z] as [number, number, number]);
+  return <Line points={points} color={colour} lineWidth={1.5} dashed dashSize={0.22} gapSize={0.16} />;
+}
+
+/** Dashed while Huddle waits for an answer. A marker runs along it once when it appears. */
+function Route({ plot, kind, lane }: { plot: Plot; kind: FloorKind; lane: number }) {
+  const still = useReducedMotion();
+  const marker = useRef<THREE.Mesh>(null);
+  const at = useRef(0);
+  const curve = useMemo(() => {
+    const path = new THREE.CurvePath<THREE.Vector3>();
+    const corners = routeTo(plot, lane).map(([x, z]) => new THREE.Vector3(x, 0.13, z));
+    let from = corners[0] ?? new THREE.Vector3();
+    corners.slice(1).forEach((corner, i) => {
+      const next = corners[i + 2];
+      if (!next) {
+        path.add(new THREE.LineCurve3(from, corner));
+        return;
+      }
+      const round = (to: THREE.Vector3) => corner.clone().add(to.clone().sub(corner).clampLength(0, 0.5));
+      const start = round(from);
+      const end = round(next);
+      path.add(new THREE.LineCurve3(from, start));
+      path.add(new THREE.QuadraticBezierCurve3(start, corner, end));
+      from = end;
+    });
+    return path;
+  }, [plot, lane]);
+  const points = useMemo(() => curve.getSpacedPoints(90), [curve]);
+  useFrame((state, passed) => {
+    if (!marker.current || at.current > 1) return;
+    at.current += still ? 2 : Math.min(passed, 0.04) / 1.4;
+    marker.current.visible = at.current <= 1;
+    curve.getPointAt(Math.min(1, kind === 'asking' ? at.current : 1 - at.current), marker.current.position);
+    state.invalidate();
+  });
+  return (
+    <>
+      <Line points={points} color={COLOURS[kind]} worldUnits lineWidth={0.12} dashed={kind === 'asking'} dashSize={0.28} gapSize={0.2} />
+      <mesh ref={marker} visible={false}>
+        <sphereGeometry args={[0.16, 20, 14]} />
+        <meshBasicMaterial color={COLOURS[kind]} />
+      </mesh>
+    </>
+  );
+}
+
+/** Fits the whole town in the picture, until someone moves it themselves. */
+function Camera({ plots }: { plots: Plot[] }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const invalidate = useThree((s) => s.invalidate);
-  const moved = useRef(false);
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const moved = useRef(false);
 
   useLayoutEffect(() => {
-    if (moved.current || !(camera instanceof THREE.PerspectiveCamera)) return;
-    camera.aspect = size.width / size.height;
-    camera.updateProjectionMatrix();
-    const corners = [...spots, { x: 0, z: 4 }].flatMap(({ x, z }) =>
-      [-3.6, 3.6].flatMap((dx) => [new THREE.Vector3(x + dx, 0, z + 2.5), new THREE.Vector3(x + dx, 7.4, z)]),
-    );
-    const target = new THREE.Vector3(0, 0.5, -2);
-    const seen = new THREE.Vector3();
-    let distance = reach * 4;
-    // Each round measures what the camera sees, then moves closer and centres it.
-    for (let i = 0; i < 12; i++) {
-      camera.position.copy(target).addScaledVector(LOOK_FROM, distance);
-      camera.lookAt(target);
-      camera.updateMatrixWorld();
-      let [widest, low, high] = [0, 1, -1];
-      for (const corner of corners) {
-        seen.copy(corner).project(camera);
-        widest = Math.max(widest, Math.abs(seen.x));
-        low = Math.min(low, seen.y);
-        high = Math.max(high, seen.y);
+    if (moved.current || !(camera instanceof THREE.OrthographicCamera)) return;
+    camera.position.set(40, 42, 40);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const h = PLOT / 2;
+    const corner = new THREE.Vector3();
+    const box = new THREE.Box2();
+    for (const p of [{ x: 0, z: 0 }, ...plots]) {
+      for (const [dx, dz] of [
+        [-h, -h],
+        [-h, h],
+        [h, -h],
+        [h, h],
+      ] as const) {
+        corner.set(p.x + dx, 0, p.z + dz).applyMatrix4(camera.matrixWorldInverse);
+        box.expandByPoint(new THREE.Vector2(corner.x, corner.y));
       }
-      target.z -= ((low + high) / 2) * distance * 0.3;
-      distance *= Math.max(widest, (high - low) / 2) / 0.95;
     }
-    controls.current?.target.copy(target);
-    controls.current?.update();
+    const narrow = size.width < 600;
+    const wide = box.max.x - box.min.x;
+    const tall = box.max.y - box.min.y;
+    // Room for labels, the numbers on top and the legend below.
+    camera.zoom = Math.min(58, (size.width - (narrow ? 32 : 72)) / wide, (size.height - (narrow ? 80 : 220)) / tall);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const middle = right.multiplyScalar((box.min.x + box.max.x) / 2).add(up.multiplyScalar((box.min.y + box.max.y) / 2 + (narrow ? 10 : 28) / camera.zoom));
+    camera.position.add(middle);
+    camera.updateProjectionMatrix();
+    if (controls.current) {
+      controls.current.target.copy(middle);
+      controls.current.update();
+    }
     invalidate();
-  }, [camera, size, reach, spots, invalidate]);
+  }, [camera, size, plots, invalidate]);
 
   return (
     <OrbitControls
       ref={controls}
-      makeDefault
-      enablePan={false}
-      minDistance={18}
-      maxDistance={reach * 8}
+      enableDamping={false}
       minPolarAngle={0.35}
-      maxPolarAngle={1.25}
-      minAzimuthAngle={-1}
-      maxAzimuthAngle={1}
+      maxPolarAngle={1.2}
+      minZoom={10}
+      maxZoom={110}
       onStart={() => {
         moved.current = true;
       }}
@@ -250,232 +419,30 @@ function Camera({ reach, spots }: { reach: number; spots: Spot[] }) {
   );
 }
 
-function Ground({ surfaces, reach }: { surfaces: Surfaces; reach: number }) {
-  const geometry = useMemo(() => {
-    const radius = reach * 1.75;
-    const circle = new THREE.CircleGeometry(radius, 96);
-    const uv = circle.getAttribute('uv');
-    circle.setAttribute('uv1', uv.clone());
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * radius * 0.4, uv.getY(i) * radius * 0.4);
-    return circle.rotateX(-Math.PI / 2);
-  }, [reach]);
-  return <mesh geometry={geometry} material={surfaces.grass} receiveShadow />;
-}
-
-/** Huddle itself: where every request starts, and where finished things come back. */
-function Middle({ surfaces }: { surfaces: Surfaces }) {
-  return (
-    <group>
-      <mesh material={surfaces.stone} position-y={0.09} receiveShadow castShadow>
-        <cylinderGeometry args={[2.7, 2.8, 0.18, 64]} />
-      </mesh>
-      <mesh material={surfaces.trim} position-y={0.8} castShadow>
-        <cylinderGeometry args={[0.09, 0.2, 1.4, 20]} />
-      </mesh>
-      <mesh material={surfaces.lamp} position-y={1.95}>
-        <sphereGeometry args={[0.62, 40, 28]} />
-      </mesh>
-    </group>
-  );
-}
-
-interface HomeProps {
-  view: SpaceView;
-  member: MemberView;
-  spot: Spot;
-  surfaces: Surfaces;
-  chosen: boolean;
-  onPerson: (id: string) => void;
-}
-
-function Home({ view, member, spot, surfaces, chosen, onPerson }: HomeProps) {
-  const { mood } = moodOf(view, member);
-  const shape = shapes();
-  const isBuilt = member.status === 'joined';
-  const lit = member.available;
-  const door = useMemo(() => new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hueOf(member.name) / 360, 0.42, 0.34), roughness: 0.55 }), [member.name]);
-  const length = spot.radius - 2.7 - 2.6;
-  const signal = mood === 'asking' ? surfaces.asking : mood === 'doing' ? surfaces.doing : mood === 'late' ? surfaces.late : null;
-  const strip = useMemo(() => stretched(shape.strip, 0.2, length, 0.9), [shape, length]);
-  const walk = useMemo(() => stretched(shape.strip, 1.25, length + 0.6, 1.6), [shape, length]);
-
-  return (
-    <group position={[spot.x, 0, spot.z]} rotation-y={spot.turn}>
-      <group
-        rotation-y={-spot.turn * 0.14}
-        onClick={(e) => {
-          e.stopPropagation();
-          onPerson(member.id);
-        }}
-      >
-        {isBuilt ? (
-          <>
-            <mesh geometry={shape.walls} material={lit ? surfaces.walls : surfaces.wallsAway} castShadow receiveShadow />
-            <mesh geometry={shape.roof} material={lit ? surfaces.roof : surfaces.roofAway} castShadow receiveShadow />
-            <mesh geometry={shape.trim} material={surfaces.trim} castShadow receiveShadow />
-            <mesh geometry={shape.glass} material={lit ? surfaces.glassLit : surfaces.glassDark} />
-            <mesh geometry={shape.door} material={door} receiveShadow />
-            <mesh geometry={shape.stone} material={surfaces.stone} castShadow receiveShadow />
-          </>
-        ) : (
-          <mesh geometry={shape.plot} material={surfaces.plot} castShadow receiveShadow />
-        )}
-      </group>
-      <mesh geometry={walk} material={surfaces.path} position={[0, 0.02, 2.4]} receiveShadow />
-      {signal && <mesh geometry={strip} material={signal} position={[0, 0.07, 2.9]} />}
-      {chosen && <mesh geometry={shape.ring} material={surfaces.chosen} position-y={0.06} />}
-    </group>
-  );
-}
-
-/** A flat strip from a home towards the middle, with its pattern at real size. */
-function stretched(strip: THREE.BufferGeometry, width: number, length: number, scale: number): THREE.BufferGeometry {
-  const geometry = strip.clone().scale(width, 1, length);
-  const uv = geometry.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, width / scale), (uv.getY(i) * length) / scale);
-  return geometry;
-}
-
-function Plants({ spots }: { spots: Spot[] }) {
-  const plants = useMemo(() => placePlants(spots), [spots]);
-  return (
-    <>
-      {(['ash', 'oak', 'bush'] as const).map((kind) => (
-        <Grove key={kind} kind={kind} at={plants.filter((p) => p.kind === kind)} />
-      ))}
-    </>
-  );
-}
-
-function Grove({ kind, at }: { kind: 'ash' | 'oak' | 'bush'; at: Plant[] }) {
-  const { scene } = useGLTF(`/world/${kind}.glb`);
-  const gl = useThree((s) => s.gl);
-  const invalidate = useThree((s) => s.invalidate);
-  const group = useMemo(() => {
-    const result = new THREE.Group();
-    scene.updateMatrixWorld(true);
-    scene.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
-      const source = node as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-      const isLeaf = source.material.alphaTest > 0;
-      const geometry = isLeaf ? source.geometry.clone() : source.geometry;
-      const material = source.material.clone();
-      if (isLeaf) {
-        roundNormals(geometry);
-        material.alphaToCoverage = true;
-        material.alphaTest = 0.2;
-        material.color.set('#e6f2c0');
-      }
-      const mesh = new THREE.InstancedMesh(geometry, material, at.length);
-      at.forEach((p, i) => {
-        const place = new THREE.Matrix4().compose(
-          new THREE.Vector3(p.x, 0, p.z),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.turn),
-          new THREE.Vector3().setScalar(p.size),
-        );
-        mesh.setMatrixAt(i, place.multiply(node.matrixWorld));
-      });
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      result.add(mesh);
-    });
-    return result;
-  }, [scene, at]);
-  useEffect(() => {
-    gl.shadowMap.needsUpdate = true;
-    invalidate();
-  }, [gl, invalidate, group]);
-  return <primitive object={group} />;
-}
-
-interface Flight {
-  from: THREE.Vector3;
-  to: THREE.Vector3;
-  start: number;
-  surface: 'asking' | 'doing';
-}
-const FLIGHT_MS = 900;
-const MAX_FLIGHTS = 8;
-
-/** A small light travels when a question goes out, and back when something is done. Only then. */
-function Parcels({ view, people, spots, surfaces }: { view: SpaceView; people: MemberView[]; spots: Spot[]; surfaces: Surfaces }) {
-  const invalidate = useThree((s) => s.invalidate);
-  const before = useRef<Map<string, string> | null>(null);
-  const flights = useRef<Flight[]>([]);
-  const group = useRef<THREE.Group>(null);
-
-  useEffect(() => {
-    const now = new Map(view.tasks.map((t) => [t.id, `${t.status}:${askedOf(t) ?? t.doneBy ?? ''}`]));
-    const old = before.current;
-    before.current = now;
-    if (!old || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const middle = new THREE.Vector3(0, 1.95, 0);
-    for (const task of view.tasks) {
-      if (old.get(task.id) === now.get(task.id)) continue;
-      const person = task.status === 'asking' ? askedOf(task) : task.status === 'done' ? task.doneBy : null;
-      const spot = spots[people.findIndex((p) => p.id === person)];
-      if (!spot) continue;
-      const home = new THREE.Vector3(spot.x, 1.4, spot.z).multiply(new THREE.Vector3(0.8, 1, 0.8));
-      const isDone = task.status === 'done';
-      flights.current.push({ from: isDone ? home : middle, to: isDone ? middle : home, start: performance.now(), surface: isDone ? 'doing' : 'asking' });
+/** Keeps each label above its building. The labels are normal page elements; only their place comes from the model. */
+function PlaceLabels({ labels, plots, tops }: { labels: RefObject<HTMLDivElement | null>; plots: Plot[]; tops: number[] }) {
+  const at = useMemo(() => new THREE.Vector3(), []);
+  const up = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera, size }) => {
+    up.setFromMatrixColumn(camera.matrixWorld, 1);
+    const elements = labels.current?.children;
+    if (!elements) return;
+    for (let i = 0; i < elements.length; i++) {
+      const element = elements[i];
+      const plot = plots[i];
+      if (!(element instanceof HTMLElement) || !plot) continue;
+      // Past the far corner of the roof, from wherever it is seen.
+      at.set(plot.x, tops[i] ?? 0, plot.z).addScaledVector(up, tops[i] ? 0.75 : 0.2).project(camera);
+      element.style.transform = `translate(${(((at.x + 1) / 2) * size.width).toFixed(1)}px, ${(((1 - at.y) / 2) * size.height).toFixed(1)}px) translate(-50%, -100%)`;
+      // Closer buildings cover the ones behind.
+      element.style.zIndex = String(Math.round((1 - at.z) * 5000));
+      element.style.visibility = 'visible';
     }
-    flights.current = flights.current.slice(-MAX_FLIGHTS);
-    if (flights.current.length > 0) invalidate();
-  }, [view.tasks, people, spots, invalidate]);
-
-  useFrame(() => {
-    const now = performance.now();
-    const running = flights.current.filter((f) => now - f.start < FLIGHT_MS);
-    group.current?.children.forEach((child, i) => {
-      const flight = running[i];
-      child.visible = flight !== undefined;
-      if (!flight) return;
-      const t = (now - flight.start) / FLIGHT_MS;
-      const eased = t * t * (3 - 2 * t);
-      child.position.lerpVectors(flight.from, flight.to, eased);
-      child.position.y += Math.sin(Math.PI * eased) * 3;
-      if (child instanceof THREE.Mesh) child.material = flight.surface === 'doing' ? surfaces.doing : surfaces.lamp;
-    });
-    const wereRunning = flights.current.length > 0;
-    flights.current = running;
-    if (wereRunning) invalidate();
   });
-
-  return (
-    <group ref={group}>
-      {Array.from({ length: MAX_FLIGHTS }, (_, i) => (
-        <mesh key={i} geometry={shapes().ball} visible={false} />
-      ))}
-    </group>
-  );
+  return null;
 }
 
-/** The same facts without 3D, for browsers that can't draw it. */
-function FlatWorld({ view, people, chosen, onPerson }: Props & { people: MemberView[] }) {
-  return (
-    <div className="world-flat">
-      {people.map((m) => {
-        const { mood, line, tasks } = moodOf(view, m);
-        return (
-          <button
-            key={m.id}
-            type="button"
-            className={`world-person mood-${mood}${chosen === m.id ? ' chosen' : ''}`}
-            onClick={() => {
-              onPerson(m.id);
-            }}
-          >
-            <span className="world-name">
-              <Avatar name={m.name} size={24} /> {m.id === view.me ? 'You' : m.name}
-            </span>
-            <small>{tasks.map((t) => t.title).join(', ') || line}</small>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
+/** Without WebGL the same people are shown as a plain list. */
 class Fallback extends Component<{ flat: ReactNode; children: ReactNode }, { broken: boolean }> {
   override state = { broken: false };
   static getDerivedStateFromError() {
