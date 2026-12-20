@@ -1,35 +1,44 @@
-import { ListPlus, Settings, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Boxes, ChevronsUpDown, ListPlus, LogOut, Plus, Settings, Users, Workflow, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { SyntheticEvent } from 'react';
+import type { Me } from '../lib/api';
 import { go, href } from '../lib/route';
 import type { SpaceTab } from '../lib/route';
 import { timeAgo, useNow } from '../lib/time';
-import { Loading, Sheet, Toggle } from '../ui/bits';
+import { Avatar, Loading, Sheet, Toggle } from '../ui/bits';
 import { Alert, Field } from '../ui/fields';
-import { actionsFor, planFrom, useSpace } from './data';
+import { actionsFor, planFrom, sortTasks, useSpace } from './data';
 import type { Actions, PlanStep, SpaceView } from './data';
 import { PeoplePicker, TimeInput, useAction } from './parts';
-import { People, PersonSheet } from './People';
+import { AddPerson, People, PersonSheet } from './People';
 import { Tasks } from './Tasks';
 import { Workflows } from './Workflows';
-import type { Editing } from './Workflows';
+import type { Drafts, Editing } from './Workflows';
 import './spaces.css';
 
 // 3D is big, so it comes after the tasks are already on the screen.
 const World = lazy(() => import('./World'));
 
-const TABS: [SpaceTab, string][] = [
-  ['world', 'World'],
-  ['people', 'People'],
-  ['workflows', 'Workflows'],
+const TABS: [SpaceTab, string, LucideIcon][] = [
+  ['world', 'World', Boxes],
+  ['people', 'People', Users],
+  ['workflows', 'Workflows', Workflow],
 ];
 
-export function SpacePage({ id, tab }: { id: string; tab: SpaceTab }) {
+interface SpacePageProps {
+  id: string;
+  tab: SpaceTab;
+  me: Me;
+  onLogOut: () => void;
+}
+
+export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const { view, connected, gone } = useSpace(id);
   const actions = useMemo(() => actionsFor(id), [id]);
   const [person, setPerson] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
 
   if (gone) {
@@ -45,97 +54,150 @@ export function SpacePage({ id, tab }: { id: string; tab: SpaceTab }) {
   }
   if (!view) return <Loading label="Opening the space" />;
 
-  const openTab = (next: SpaceTab) => {
-    go({ page: 'space', id, tab: next });
-  };
   const onlyMe = view.members.length < 2;
+  const { drafts: plans, mine } = sortTasks(view);
+  const counts: Record<SpaceTab, number> = { world: plans.length + mine.length, people: view.members.length, workflows: view.workflows.length };
+  const add =
+    view.isOwner && !view.demo
+      ? () => {
+          setAdding(true);
+        }
+      : null;
 
   return (
-    <div className="space">
-      <div className="space-bar">
-        <h1>{view.name}</h1>
-        <nav className="segmented" aria-label="Parts of this space">
-          {TABS.map(([key, label]) => (
+    <div className="shell">
+      <aside className="sidebar">
+        <a className="brand" href={href({ page: 'spaces' })} title="All spaces">
+          <span className="brand-mark" aria-hidden="true" />
+          <span>huddle</span>
+        </a>
+        <a className="space-switch" href={href({ page: 'spaces' })} title="Switch to another space">
+          <span>
+            <strong>{view.name}</strong>
+            <small className={view.live ? 'live' : ''}>{view.live ? 'Live' : view.demo ? 'Demo, nothing is sent' : 'Practice, nothing is sent'}</small>
+          </span>
+          <ChevronsUpDown size={14} />
+        </a>
+        <nav aria-label="Parts of this space">
+          {TABS.map(([key, label, Icon]) => (
             <a key={key} href={href({ page: 'space', id, tab: key })} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined}>
-              {label}
+              <Icon size={16} /> {label}
+              {counts[key] > 0 && (
+                <b className={key === 'world' ? 'hot' : ''} title={key === 'world' ? 'Waiting for you' : undefined}>
+                  {counts[key]}
+                </b>
+              )}
             </a>
           ))}
         </nav>
-        <span className={view.live ? 'mode live' : 'mode'} title={view.live ? 'Texts and calls are real' : 'Nothing is sent to anyone'}>
-          {view.live ? 'Live' : view.demo ? 'Demo' : 'Practice'}
-        </span>
-        {!connected && <span className="mode offline">Reconnecting…</span>}
-        {view.isOwner && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Settings of this space"
-            onClick={() => {
-              setSettings(true);
-            }}
-          >
-            <Settings size={16} />
-          </button>
-        )}
-      </div>
-
-      {tab === 'world' && (
-        <div className="space-world">
-          <div className="world-stage">
-            <Suspense fallback={<Loading label="Building the world" />}>
-              <World view={view} chosen={person} onPerson={setPerson} />
-            </Suspense>
-            <ul className="legend">
-              <li className="lit">Lit: can be asked now</li>
-              <li className="asking">Waiting for an answer</li>
-              <li className="doing">Said yes</li>
-              <li className="late">Late</li>
-            </ul>
-          </div>
-          <aside className="space-side">
-            <div className="space-scroll">
-              {onlyMe ? (
-                <div className="tasks-empty">
-                  <strong>It’s just you here</strong>
-                  <p>Add the people you usually ask for help: family, friends, a neighbour. Each one gets an invitation.</p>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      setAdding(true);
-                      openTab('people');
-                    }}
-                  >
-                    Add your first person
-                  </button>
-                </div>
-              ) : (
-                <Tasks view={view} actions={actions} onPerson={setPerson} />
-              )}
-              <History view={view} />
-            </div>
-            <AskBar
-              view={view}
-              actions={actions}
-              onWorkflow={(next) => {
-                setEditing(next);
-                openTab('workflows');
+        <div className="sidebar-foot">
+          {!connected && <p className="offline">Reconnecting…</p>}
+          {view.isOwner && (
+            <button
+              type="button"
+              className="side-link"
+              onClick={() => {
+                setSettings(true);
               }}
-            />
-          </aside>
-          <PersonSheet
+            >
+              <Settings size={16} /> <span>Settings</span>
+            </button>
+          )}
+          {me.guest ? (
+            <button type="button" className="btn btn-ghost side-account" onClick={onLogOut}>
+              Create an account
+            </button>
+          ) : (
+            <div className="side-me">
+              <Avatar name={me.name} size={26} />
+              <span title={me.email}>{me.name}</span>
+              <button type="button" className="icon-button small quiet" aria-label="Log out" title="Log out" onClick={onLogOut}>
+                <LogOut size={15} />
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className={`space-main on-${tab}`}>
+        {tab === 'world' && (
+          <div className="space-world">
+            <div className="world-stage">
+              <Suspense fallback={<Loading label="Building the world" />}>
+                <World view={view} chosen={person} onPerson={setPerson} onAdd={add} />
+              </Suspense>
+              {!onlyMe && <Numbers view={view} />}
+              <ul className="legend">
+                <li className="finished">Finished task</li>
+                <li className="doing">Said yes</li>
+                <li className="asking">Waiting for an answer</li>
+                <li className="late">Late</li>
+              </ul>
+            </div>
+            <section className="space-side" aria-label="Tasks">
+              <div className="space-scroll">
+                {onlyMe ? (
+                  <div className="first-steps">
+                    <h2>Your world is ready. Now add people.</h2>
+                    <p>Everyone you add gets a plot and an invitation. When they join, their building goes up, and it grows with every task they finish.</p>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        setAdding(true);
+                      }}
+                    >
+                      <Plus size={15} /> Add your first person
+                    </button>
+                  </div>
+                ) : (
+                  <Tasks view={view} actions={actions} onPerson={setPerson} />
+                )}
+                <History view={view} />
+              </div>
+              <AskBar
+                view={view}
+                actions={actions}
+                onWorkflow={(next) => {
+                  setDrafts((d) => ({ ...d, new: next }));
+                  go({ page: 'space', id, tab: 'workflows' });
+                }}
+              />
+            </section>
+          </div>
+        )}
+        {tab === 'people' && <People view={view} onPerson={setPerson} onAdd={add} />}
+        {tab === 'workflows' && (
+          <Workflows
             view={view}
             actions={actions}
-            id={person}
-            onClose={() => {
-              setPerson(null);
+            drafts={drafts}
+            onDraft={(key, draft) => {
+              setDrafts((d) => ({ ...d, [key]: draft ?? undefined }));
             }}
           />
-        </div>
-      )}
-      {tab === 'people' && <People view={view} actions={actions} adding={adding} onAdding={setAdding} />}
-      {tab === 'workflows' && <Workflows view={view} actions={actions} editing={editing} onEdit={setEditing} />}
+        )}
+      </main>
 
+      <PersonSheet
+        view={view}
+        actions={actions}
+        id={person}
+        onClose={() => {
+          setPerson(null);
+        }}
+      />
+      <Sheet
+        open={adding}
+        title="Add a person"
+        onClose={() => {
+          setAdding(false);
+        }}
+      >
+        <div className="sheet-body">
+          <AddPerson view={view} actions={actions} />
+        </div>
+      </Sheet>
       <Sheet
         open={settings}
         title="Settings"
@@ -146,6 +208,29 @@ export function SpacePage({ id, tab }: { id: string; tab: SpaceTab }) {
         <SpaceSettings view={view} actions={actions} />
       </Sheet>
     </div>
+  );
+}
+
+/** The state of everything, readable in one look. */
+function Numbers({ view }: { view: SpaceView }) {
+  const { drafts, mine, moving, later } = sortTasks(view);
+  const asking = moving.filter((t) => t.status === 'asking').length;
+  const numbers: [number, string, string][] = [
+    [drafts.length + mine.length, drafts.length + mine.length === 1 ? 'needs you' : 'need you', 'needs'],
+    [asking, 'waiting for an answer', 'asking'],
+    [moving.length - asking, 'under way', 'doing'],
+    [later.length, 'up next', ''],
+    [view.members.reduce((sum, m) => sum + m.helped, 0), 'done in 30 days', ''],
+  ];
+  return (
+    <dl className="numbers">
+      {numbers.map(([count, label, tone]) => (
+        <div key={label} className={count > 0 ? tone : ''}>
+          <dt>{label}</dt>
+          <dd>{count}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -237,15 +322,17 @@ function AskBar({ view, actions, onWorkflow }: { view: SpaceView; actions: Actio
         )}
         <button
           type="button"
-          className="btn btn-ghost btn-small push-right"
+          className="icon-button small push-right"
+          aria-label="Add a task by hand"
+          title="Add a task by hand"
           onClick={() => {
             setByHand(true);
           }}
         >
-          <ListPlus size={15} /> By hand
+          <ListPlus size={15} />
         </button>
         <button type="submit" className="btn btn-primary btn-small" disabled={busy || !text.trim()}>
-          <Sparkles size={15} /> {busy ? 'Planning…' : 'Ask Huddle'}
+          {busy ? 'Planning…' : 'Ask Huddle'} <ArrowUp size={14} />
         </button>
       </div>
     </form>

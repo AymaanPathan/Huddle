@@ -14,9 +14,8 @@ interface Props {
   actions: Actions;
 }
 
-export function People({ view, actions, adding, onAdding }: Props & { adding: boolean; onAdding: (open: boolean) => void }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const canAdd = view.isOwner && !view.demo;
+export function People({ view, onPerson, onAdd }: { view: SpaceView; onPerson: (id: string) => void; onAdd: (() => void) | null }) {
+  const most = Math.max(1, ...view.members.map((m) => m.helped));
   return (
     <div className="space-page">
       <header className="space-head">
@@ -24,90 +23,67 @@ export function People({ view, actions, adding, onAdding }: Props & { adding: bo
           <h1>People</h1>
           <p>Everyone Huddle can ask. Each person says what they can help with, and when.</p>
         </div>
-        {canAdd && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              onAdding(true);
-            }}
-          >
-            <Plus size={16} /> Add a person
+        {onAdd && (
+          <button type="button" className="btn btn-primary" onClick={onAdd}>
+            <Plus size={15} /> Add a person
           </button>
         )}
       </header>
-      {view.demo && <p className="space-note">These people are part of the demo, so they stay as they are. In your own space you add anyone you like.</p>}
-      <div className="member-grid">
-        {view.members.map((m) => (
-          <PersonCard
-            key={m.id}
-            view={view}
-            member={m}
-            onOpen={() => {
-              setOpenId(m.id);
-            }}
-          />
-        ))}
-      </div>
-      <PersonSheet
-        view={view}
-        actions={actions}
-        id={openId}
-        onClose={() => {
-          setOpenId(null);
-        }}
-      />
-      <Sheet
-        open={adding}
-        title="Add a person"
-        onClose={() => {
-          onAdding(false);
-        }}
-      >
-        <div className="sheet-body">
-          <AddPerson view={view} actions={actions} />
+      <div className="member-table" role="table" aria-label="People">
+        <div className="member-row head" role="row">
+          <span role="columnheader">Name</span>
+          <span role="columnheader">Now</span>
+          <span role="columnheader">Can help with</span>
+          <span role="columnheader">Can be asked</span>
+          <span role="columnheader">Done in 30 days</span>
         </div>
-      </Sheet>
+        {view.members.map((m) => {
+          const { mood, line } = moodOf(view, m);
+          return (
+            <div key={m.id} className="member-row" role="row">
+              <span role="cell" className="member-name">
+                <Avatar name={m.name} size={32} />
+                <span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPerson(m.id);
+                    }}
+                  >
+                    {m.name}
+                    {m.id === view.me && ' (you)'}
+                  </button>
+                  <small>{m.relation || (m.isOwner ? 'Made this space' : 'No role yet')}</small>
+                </span>
+              </span>
+              <span role="cell" className={`mood mood-${mood}`}>
+                <i />
+                {m.problem ?? line}
+              </span>
+              <span role="cell" className="member-skills">
+                {m.skills.join(', ') || <small>Not said yet</small>}
+              </span>
+              <span role="cell" className="member-hours">
+                {hoursText(m.hours)}
+                <small>
+                  {m.allowCalls ? <Phone size={11} /> : <MessageSquare size={11} />}{' '}
+                  {m.phoneEnd ? (m.allowCalls ? 'Calls and texts' : 'Texts only') : 'Only on this page'}
+                </small>
+              </span>
+              <span role="cell" className="member-helped">
+                <b>{m.helped}</b>
+                <i style={{ width: `${String((m.helped / most) * 100)}%` }} />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {view.demo && <p className="space-note">These people are part of the demo, so they stay as they are. In your own space you add anyone you like.</p>}
     </div>
   );
 }
 
-function PersonCard({ view, member, onOpen }: { view: SpaceView; member: MemberView; onOpen: () => void }) {
-  const { mood, line } = moodOf(view, member);
-  return (
-    <button type="button" className="member-card" onClick={onOpen}>
-      <span className="member-top">
-        <Avatar name={member.name} size={44} />
-        <span>
-          <strong>
-            {member.name}
-            {member.id === view.me && ' (you)'}
-          </strong>
-          <small>{member.relation || (member.isOwner ? 'Made this space' : 'No role yet')}</small>
-        </span>
-        <span className={`mood mood-${mood}`}>{line}</span>
-      </span>
-      <span className="pills">
-        {member.skills.map((s) => (
-          <span key={s} className="pill flat">
-            {s}
-          </span>
-        ))}
-        {member.skills.length === 0 && <small>No skills added yet</small>}
-      </span>
-      <span className="member-foot">
-        <small>{hoursText(member.hours)}</small>
-        <small>
-          {member.allowCalls ? <Phone size={12} /> : <MessageSquare size={12} />}{' '}
-          {member.phoneEnd ? `${member.allowCalls ? 'Calls and texts' : 'Texts only'}, ends in ${member.phoneEnd}` : 'Only on this page'}
-        </small>
-      </span>
-      {member.problem && <span className="alert alert-danger">{member.problem}</span>}
-    </button>
-  );
-}
-
-function AddPerson({ view, actions }: Props) {
+export function AddPerson({ view, actions }: Props) {
   const { busy, error, run } = useAction();
   const [added, setAdded] = useState<{ id: string; name: string }[]>([]);
   return (

@@ -61,26 +61,24 @@ function Account({ route }: { route: Exclude<Route, { page: 'street' }> }) {
     );
   }
 
+  const logOut = () => {
+    void auth.logOut().finally(() => {
+      go({ page: 'spaces' });
+      setMe(null);
+    });
+  };
+  if (route.page === 'space') return <SpacePage key={route.id} id={route.id} tab={route.tab} me={me} onLogOut={logOut} />;
+
   return (
     <div className="app">
       <TopBar
         me={me}
         route={route}
-        onLogOut={() => {
-          void auth.logOut().finally(() => {
-            go({ page: 'spaces' });
-            setMe(null);
-          });
-        }}
+        onLogOut={logOut}
       />
       {route.page === 'spaces' && (
         <main className="main">
           <SpacesHome guest={me.guest} />
-        </main>
-      )}
-      {route.page === 'space' && (
-        <main className="main-space">
-          <SpacePage key={route.id} id={route.id} tab={route.tab} />
         </main>
       )}
       {route.page === 'circles' && (
@@ -104,11 +102,6 @@ function TopBar({ me, route, onLogOut }: { me: Me; route: Route; onLogOut: () =>
         <span className="brand-mark" aria-hidden="true" />
         huddle
       </a>
-      {route.page === 'space' && (
-        <a className="crumb" href={href({ page: 'spaces' })}>
-          All spaces
-        </a>
-      )}
       {route.page === 'circle' && (
         <a className="crumb" href={href({ page: 'circles' })}>
           All circles
