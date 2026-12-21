@@ -7,6 +7,8 @@ export interface VoiceWebhookBody {
   To: string;
   CallStatus: string;
   Direction: string;
+  /** Whether the phone network confirmed the caller's number, e.g. "TN-Validation-Passed-A". Not always sent. */
+  StirVerstat?: string;
 }
 
 // Sent to <Connect action="..."> when a ConversationRelay session ends.

@@ -4,6 +4,8 @@ import type { SpacePhone } from '../spaces/phone.js';
 import { checkHourlyLimit } from './limits.js';
 
 const RING_SECONDS = 25;
+/** Long enough to talk it over, short enough that a voicemail can't cost much. */
+const MAX_SECONDS = 5 * 60;
 
 /** Real texts and calls for live spaces. */
 export function createTwilioSpacePhone(): SpacePhone {
@@ -24,7 +26,7 @@ export function createTwilioSpacePhone(): SpacePhone {
         statusCallback: `${config.publicUrl}/spaces/ask-status?${query}`,
         statusCallbackEvent: ['completed'],
         timeout: RING_SECONDS,
-        timeLimit: 120,
+        timeLimit: MAX_SECONDS,
       });
     },
   };

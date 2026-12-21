@@ -73,3 +73,8 @@ export const config: Config = {
 export function relayUrl(): string {
   return `${config.publicUrl.replace(/^http/, 'ws')}/relay`;
 }
+
+/** The same, for calls with people in spaces. */
+export function spaceRelayUrl(): string {
+  return `${relayUrl()}/space`;
+}

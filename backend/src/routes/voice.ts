@@ -4,10 +4,14 @@ import twilio from 'twilio';
 import { z } from 'zod';
 import { BACK_WITH_AI_GREETING, welcomeGreeting } from '../ai/prompts.js';
 import type { Circle, CircleHub } from '../circles/hub.js';
+import { checkHourlyLimit } from '../phone/limits.js';
+import { callGreeting } from '../spaces/callPrompt.js';
+import type { SpaceHub } from '../spaces/hub.js';
 import { config, relayUrl } from '../config.js';
 import type { CallLanguage } from '../config.js';
 import { emptyFamily } from '../family/family.js';
 import type { RelayEndedBody, VoiceWebhookBody } from '../types/twilio.js';
+import { PLAIN_VOICE, talkToHuddle } from './spaceCall.js';
 import { conferenceName, queryText, sendTwiml } from './twiml.js';
 
 const { VoiceResponse } = twilio.twiml;
@@ -23,8 +27,11 @@ const CALL_BACK_TRIES = 2;
 /** Longer than one try takes. If Twilio's status never arrives, missed calls work again after this. */
 const CALL_BACK_EXPIRES_MS = 60_000;
 
-/** Calls with the parent. Each call says which circle it belongs to, except the parent's own missed call. */
-export function createVoiceRouter(hub: CircleHub): Router {
+/**
+ * Calls to the Huddle number, from a circle's parent or from someone in a space, and every call with the parent.
+ * Each call says which circle it belongs to, except the parent's own missed call.
+ */
+export function createVoiceRouter(hub: CircleHub, spaces: SpaceHub): Router {
   const router = Router();
   /** Per circle: while Huddle is calling back, more missed calls are ignored. */
   const callingBackUntil = new Map<string, number>();
@@ -55,8 +62,7 @@ export function createVoiceRouter(hub: CircleHub): Router {
   router.post('/incoming', (req: VoiceRequest, res: Response) => {
     const circle = hub.byParentPhone(req.body.From ?? '');
     if (!circle) {
-      console.log('Incoming call from a number no circle looks after');
-      sendTwiml(res, talkToAi(null, false));
+      sendTwiml(res, answerSpaceCall(req.body));
       return;
     }
 
@@ -140,6 +146,28 @@ export function createVoiceRouter(hub: CircleHub): Router {
     const stillThere = circle !== undefined && req.body.CallStatus === 'in-progress';
     sendTwiml(res, stillThere ? talkToAi(circle, true, BACK_WITH_AI_GREETING) : new VoiceResponse());
   });
+
+  /** Someone in a space needs something. A number nobody added never reaches the AI. */
+  function answerSpaceCall({ From = '', StirVerstat = '' }: Partial<VoiceWebhookBody>): VoiceResponse {
+    const say = (text: string): VoiceResponse => {
+      const response = new VoiceResponse();
+      response.say(PLAIN_VOICE, text);
+      return response;
+    };
+    const callers = spaces.callers(From);
+    // The network says this number is faked, so this may not be the person it belongs to.
+    if (StirVerstat.startsWith('TN-Validation-Failed')) return say("Hi, this is Huddle. I can't confirm your number, so please text me instead. Goodbye.");
+    if (callers.length === 0) {
+      return say("Hi, this is Huddle. I don't know this number yet. Ask someone in your space to add you, then call again. Goodbye.");
+    }
+    try {
+      checkHourlyLimit('calls', config.maxCallsPerHour, 'MAX_CALLS_PER_HOUR');
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : err);
+      return say('Hi, this is Huddle. A lot of people are calling right now. Please send me a text instead. Goodbye.');
+    }
+    return talkToHuddle({ callers, greeting: callGreeting(spaces, callers), ended: 'call-ended' });
+  }
 
   function joinFamily(circle: Circle, incidentId: string, language: 'hi' | 'en'): VoiceResponse {
     const incident = circle.engine.incident(incidentId);

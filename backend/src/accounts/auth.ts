@@ -17,10 +17,12 @@ export function accountOf(res: Response): Account {
   return account;
 }
 
-function tokenOf(req: Request): string {
-  const cookies = (req.header('cookie') ?? '').split(';').map((c) => c.trim());
+/** The session in a Cookie header, or "". */
+export function sessionToken(cookie = ''): string {
+  const cookies = cookie.split(';').map((c) => c.trim());
   return cookies.find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? '';
 }
+const tokenOf = (req: Request): string => sessionToken(req.header('cookie'));
 
 export function requireAccount(accounts: AccountStore) {
   return (req: Request, res: Response, next: NextFunction): void => {

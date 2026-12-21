@@ -10,7 +10,11 @@ import twilio from 'twilio';
 import WebSocket from 'ws';
 import type { AiProvider } from '../src/ai/providers/types.js';
 import { CircleHub } from '../src/circles/hub.js';
+import { AccountStore } from '../src/accounts/accounts.js';
 import { openDatabase } from '../src/db.js';
+import { SpaceHub } from '../src/spaces/hub.js';
+import { Requests } from '../src/spaces/requests.js';
+import { SpaceStore } from '../src/spaces/store.js';
 import { family, FakePhone, settle, situation } from './helpers.js';
 
 const PUBLIC_URL = 'https://huddle.test';
@@ -42,14 +46,17 @@ const provider: AiProvider = {
 };
 
 const phone = new FakePhone();
-const hub = new CircleHub({ db: openDatabase(':memory:'), phoneFor: () => phone, now: () => new Date('2027-01-12T16:00:00Z') });
+const db = openDatabase(':memory:');
+const noPhone = { text: () => Promise.resolve(), call: () => Promise.resolve() };
+const spaces = new SpaceHub({ store: new SpaceStore(db), phone: noPhone, publicUrl: PUBLIC_URL });
+const hub = new CircleHub({ db, phoneFor: () => phone, now: () => new Date('2027-01-12T16:00:00Z') });
 const circle = hub.create("Papa's circle", null, structuredClone(family));
 const app = express();
 app.use(express.urlencoded({ extended: false }));
-app.use('/voice', verifyTwilioSignature, createVoiceRouter(hub));
+app.use('/voice', verifyTwilioSignature, createVoiceRouter(hub, spaces));
 app.use('/family', verifyTwilioSignature, createFamilyRouter(hub));
 const server = createServer(app);
-attachRelayServer(server, { provider, hub });
+attachRelayServer(server, { provider, hub, accounts: new AccountStore(db), spaceCalls: { hub: spaces, requests: new Requests(spaces, provider), provider } });
 const c = `circle=${circle.id}`;
 let port = 0;
 
@@ -105,7 +112,7 @@ test('requests that are not from Twilio are refused', async () => {
   assert.match(error.message, /403/);
 });
 
-test('a missed call is rejected and called back once; a stranger gets the AI but no family', async () => {
+test('a missed call is rejected and called back once; a stranger never reaches the AI', async () => {
   const from = { From: family.parent.phone };
   assert.match(await post('/voice/incoming', from), /<Reject reason="busy"/);
   await post('/voice/incoming', from);
@@ -114,8 +121,8 @@ test('a missed call is rejected and called back once; a stranger gets the AI but
   assert.deepEqual(phone.parentRuns, [{ attempt: 1 }]);
 
   const stranger = await post('/voice/incoming', { From: '+15550009999' });
-  assert.match(stranger, /<ConversationRelay/);
-  assert.match(stranger, /name="isParent" value="false"/);
+  assert.match(stranger, /I don't know this number yet/);
+  assert.doesNotMatch(stranger, /<ConversationRelay/);
 });
 
 test('fall → family rings → press 1 → briefing → both in one conference → back to the AI', async () => {

@@ -14,15 +14,20 @@ import { SpaceStore } from './spaces/store.js';
 // the middle of an emergency.
 const provider = createProvider();
 const planner = createProvider(undefined, 'medium');
-// People wait for a plan on the page, so the fastest AI goes first here.
-const order = process.env.AI_PROVIDER ?? 'groq';
-const requestPlanner = createProvider(process.env.GROQ_API_KEY ? [...new Set(['groq', ...order.split(',').map((n) => n.trim())])].join(',') : order, 'medium');
+// Plans in spaces: the most careful AI that is still fast goes first.
+const planners = [
+  ...(process.env.NEMOTRON_LIGHTNING_API_KEY ? ['nemotron-super'] : []),
+  ...(process.env.GROQ_API_KEY ? ['groq'] : []),
+  ...(process.env.AI_PROVIDER ?? 'groq').split(',').map((n) => n.trim()),
+].filter((name, i, all) => all.indexOf(name) === i).join(',');
+const requestPlanner = createProvider(planners, 'medium');
+const callPlanner = createProvider(planners, 'low');
 const db = openDatabase();
 const hub = new CircleHub({ db, phoneFor: (id, family) => new TwilioPhone(id, family) });
 const imported = hub.importOldFamily();
 const accounts = new AccountStore(db);
-const spaces = new SpaceHub({ store: new SpaceStore(db), phone: createTwilioSpacePhone(), publicUrl: config.publicUrl });
-const server = createApp({ hub, provider, planner, accounts, spaces, requestPlanner });
+const spaces = new SpaceHub({ store: new SpaceStore(db), phone: createTwilioSpacePhone(), publicUrl: config.publicUrl, number: config.twilio.phoneNumber });
+const server = createApp({ hub, provider, planner, accounts, spaces, requestPlanner, callPlanner });
 
 server.listen(config.port, () => {
   hub.start();

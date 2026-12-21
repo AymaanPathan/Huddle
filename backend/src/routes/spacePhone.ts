@@ -7,16 +7,18 @@ import type { SpaceHub } from '../spaces/hub.js';
 import type { Requests } from '../spaces/requests.js';
 import type { Space } from '../spaces/store.js';
 import type { Member, Task } from '../spaces/types.js';
+import type { RelayEndedBody } from '../types/twilio.js';
+import { PLAIN_VOICE, talkToHuddle } from './spaceCall.js';
 import { queryText, sendTwiml } from './twiml.js';
 
 const { MessagingResponse, VoiceResponse } = twilio.twiml;
-const VOICE = { voice: 'Polly.Joanna', language: 'en-US' } as const;
+const VOICE = PLAIN_VOICE;
 const YES = /\b(yes|yeah|yep|sure|ok|okay|of course|i can)\b/i;
 const NO = /\b(no|nope|not|can't|cannot|sorry)\b/i;
 
 type PhoneRequest = Request<unknown, unknown, Partial<Record<'From' | 'Body' | 'Digits' | 'SpeechResult', string>>>;
 
-/** Texts from people in live spaces, and the calls that ask them to do something. */
+/** Texts from people in live spaces, the calls that ask them to do something, and the end of every call. */
 export function createSpacePhoneRouter(hub: SpaceHub, requests: Requests): Router {
   const router = Router();
 
@@ -56,8 +58,15 @@ export function createSpacePhoneRouter(hub: SpaceHub, requests: Requests): Route
       say(res, 'Hi, this is Huddle. This is already taken care of. Thank you, goodbye.');
       return;
     }
+    const { space, task, member } = found;
+    const question = hub.spokenQuestion(space, task, member);
+    if (queryText(req, 'simple') === '') {
+      const parameters = { space: space.info.id, task: task.id, member: member.id };
+      const ended = `call-ended?${new URLSearchParams(parameters).toString()}`;
+      sendTwiml(res, talkToHuddle({ callers: [{ space, member }], greeting: question, ended, parameters }));
+      return;
+    }
     const response = new VoiceResponse();
-    const question = hub.spokenQuestion(found.space, found.task, found.member);
     for (let i = 0; i < 2; i++) {
       response
         .gather({ input: ['speech', 'dtmf'], numDigits: 1, timeout: 5, speechTimeout: 'auto', language: 'en-US', hints: 'yes, no', action: link('ask-answer', req) })
@@ -66,6 +75,29 @@ export function createSpacePhoneRouter(hub: SpaceHub, requests: Requests): Route
     // Nothing chosen: the status call below sends the question by text instead.
     response.say(VOICE, "I'll send you a text instead. Goodbye.");
     sendTwiml(res, response);
+  });
+
+  /** The AI conversation is over. Twilio also comes here when it broke off in the middle. */
+  router.post('/call-ended', (req: Request<unknown, unknown, Partial<RelayEndedBody>>, res: Response) => {
+    const { SessionStatus, CallStatus, ErrorCode, ErrorMessage, From = '' } = req.body;
+    if (ErrorCode) console.error(`Space call error ${ErrorCode}: ${ErrorMessage ?? ''}`);
+    if (SessionStatus !== 'failed' || CallStatus !== 'in-progress') {
+      sendTwiml(res, new VoiceResponse());
+      return;
+    }
+    if (queryText(req, 'task')) {
+      // Huddle called them: ask again with the simple voice, which needs no AI.
+      const response = new VoiceResponse();
+      response.redirect(`${link('ask', req)}&simple=1`);
+      sendTwiml(res, response);
+      return;
+    }
+    const callers = hub.callers(From);
+    if (callers.length > 0 && queryText(req, 'again') === '') {
+      sendTwiml(res, talkToHuddle({ callers, greeting: 'Sorry, I lost you for a second. What do you need?', ended: 'call-ended?again=1' }));
+      return;
+    }
+    say(res, 'Sorry, something went wrong on my side. Please call again later, or send me a text. Goodbye.');
   });
 
   router.post('/ask-answer', (req: PhoneRequest, res: Response) => {
