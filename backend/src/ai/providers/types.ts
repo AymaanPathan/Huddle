@@ -44,6 +44,8 @@ export interface CompletionRequest {
   tools: readonly ToolDefinition[];
   /** False forces a spoken reply instead of another tool call. */
   allowTools: boolean;
+  /** Forces a tool call: the reply is a decision, not speech. */
+  mustUseTool?: boolean;
   /** Reply limit in tokens. The default suits short spoken replies. */
   maxTokens?: number;
   signal: AbortSignal;

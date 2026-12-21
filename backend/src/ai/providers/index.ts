@@ -8,6 +8,7 @@ import { createGlmFlashProvider, GLM_FLASH_DEFAULT_MODEL } from './glmFlash.js';
 import { createGroqProvider, GROQ_DEFAULT_MODEL } from './groq.js';
 import { createNemotronBoltProvider, NEMOTRON_BOLT_DEFAULT_MODEL } from './nemotronBolt.js';
 import { createNemotronLightningProvider, NEMOTRON_LIGHTNING_DEFAULT_MODEL } from './nemotronLightning.js';
+import { createNemotronSuperProvider, NEMOTRON_SUPER_DEFAULT_MODEL } from './nemotronSuper.js';
 import type { AiProvider, Effort, ProviderOptions } from './types.js';
 
 interface ProviderEntry {
@@ -30,6 +31,13 @@ const PROVIDERS = {
     keyVariable: 'NEMOTRON_LIGHTNING_API_KEY',
     modelVariable: 'HUDDLE_NEMOTRON_LIGHTNING_MODEL',
     defaultModel: NEMOTRON_LIGHTNING_DEFAULT_MODEL,
+  },
+  // The same NVIDIA key works for this one.
+  'nemotron-super': {
+    create: createNemotronSuperProvider,
+    keyVariable: 'NEMOTRON_LIGHTNING_API_KEY',
+    modelVariable: 'HUDDLE_NEMOTRON_SUPER_MODEL',
+    defaultModel: NEMOTRON_SUPER_DEFAULT_MODEL,
   },
   'nemotron-bolt': {
     create: createNemotronBoltProvider,

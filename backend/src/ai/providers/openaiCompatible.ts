@@ -32,8 +32,10 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
             type: 'function',
             function: { name: tool.name, description: tool.description, parameters: tool.schema },
           })),
-          tool_choice: request.allowTools ? 'auto' : 'none',
+          tool_choice: request.mustUseTool ? 'required' : request.allowTools ? 'auto' : 'none',
           [maxTokensField]: request.maxTokens ?? 1024,
+          // The same words should always lead to the same action.
+          ...(request.mustUseTool ? { temperature: 0 } : {}),
           ...extraBody,
         },
         { signal: request.signal },

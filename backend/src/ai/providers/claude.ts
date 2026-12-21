@@ -30,7 +30,7 @@ export function createClaudeProvider({ apiKey, model, effort }: ProviderOptions)
             input_schema: tool.schema,
             strict: tool.strict ?? false,
           })),
-          tool_choice: { type: request.allowTools ? 'auto' : 'none' },
+          tool_choice: { type: request.mustUseTool ? 'any' : request.allowTools ? 'auto' : 'none' },
           messages: request.messages.map(toClaudeMessage),
           output_config: { effort },
         },
