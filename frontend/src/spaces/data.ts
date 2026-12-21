@@ -171,11 +171,12 @@ export function sortTasks(view: SpaceView): Sorted {
   return sorted;
 }
 
-export type Mood = 'invited' | 'declined' | 'late' | 'asking' | 'doing' | 'free' | 'away';
+export type Mood = 'calling' | 'invited' | 'declined' | 'late' | 'asking' | 'doing' | 'free' | 'away';
 
 /** What Huddle knows about someone right now. Only from their answers and the hours they gave. */
 export function moodOf(view: SpaceView, member: MemberView): { mood: Mood; line: string; tasks: TaskView[] } {
   const tasks = view.tasks.filter((t) => t.status !== 'done' && (t.holder === member.id || askedOf(t) === member.id));
+  if (view.onCall.includes(member.id)) return { mood: 'calling', line: 'Talking with Huddle', tasks };
   if (member.status === 'invited') return { mood: 'invited', line: 'Invited, no answer yet', tasks };
   if (member.status === 'declined') return { mood: 'declined', line: 'Said no to joining', tasks };
   const doing = tasks.filter((t) => t.status === 'accepted');

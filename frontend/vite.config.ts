@@ -8,6 +8,7 @@ export default defineConfig({
   server: {
     port: 5180,
     strictPort: true,
-    proxy: { '/api': process.env.BACKEND ?? 'http://localhost:3000' },
+    // Practice calls are WebSockets.
+    proxy: { '/api': { target: process.env.BACKEND ?? 'http://localhost:3000', ws: true } },
   },
 });

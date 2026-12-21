@@ -663,6 +663,207 @@
   color: var(--red);
 }
 
+/* ── Calling Huddle ──────────────────────────────────── */
+
+.call-panel {
+  position: fixed;
+  z-index: 20;
+  bottom: 16px;
+  left: calc(228px + 16px);
+  display: flex;
+  flex-direction: column;
+  width: 348px;
+  max-width: calc(100vw - 20px);
+  max-height: min(560px, calc(100dvh - 32px));
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgba(18, 22, 28, 0.16);
+}
+
+.call-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.call-panel > header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.call-panel h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.call-panel header small,
+.call-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.call-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+
+.call-dot.on {
+  background: var(--green);
+}
+
+.call-dot.talking {
+  background: var(--accent);
+  animation: call-talking 1.1s ease-in-out infinite;
+}
+
+@keyframes call-talking {
+  50% {
+    box-shadow: 0 0 0 5px var(--accent-soft);
+  }
+}
+
+.call-ready {
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.call-ready p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.call-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 0;
+  border: 0;
+}
+
+.call-who legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.call-who label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.call-who label.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.call-who input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.call-who label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.call-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 190px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.call-lines .msg {
+  max-width: 86%;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--panel-2);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.call-lines .from-member {
+  align-self: flex-end;
+  border-radius: 12px 12px 3px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.call-lines .hearing {
+  opacity: 0.6;
+}
+
+.call-problem {
+  margin: 0 14px 10px;
+  color: var(--amber);
+  font-size: 12.5px;
+}
+
+.call-panel .reply {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+
+.call-panel footer {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.call-panel footer .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.call-end {
+  background: var(--red);
+  color: #fff;
+}
+
+.call-end:hover {
+  filter: brightness(0.94);
+}
+
+.call-note {
+  padding: 0 14px 12px;
+}
+
+.world-person.mood-calling {
+  border-color: var(--accent);
+}
+
+.mood-calling .world-name svg {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-dot.talking {
+    animation: none;
+  }
+}
+
 /* ── Asking ──────────────────────────────────────────── */
 
 .ask-bar {
@@ -1912,6 +2113,14 @@ button.space-card:hover {
 
   .wf-writer small {
     display: none;
+  }
+
+  .call-panel {
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 10px;
+    width: auto;
+    max-height: 70dvh;
   }
 
   .wf-inspector {

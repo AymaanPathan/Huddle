@@ -1,4 +1,4 @@
-import { ArrowUp, Boxes, ChevronsUpDown, ListPlus, LogOut, Plus, Settings, Users, Workflow, X } from 'lucide-react';
+import { ArrowUp, Boxes, ChevronsUpDown, ListPlus, LogOut, Phone, Plus, Settings, Users, Workflow, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { SyntheticEvent } from 'react';
@@ -8,6 +8,7 @@ import type { SpaceTab } from '../lib/route';
 import { timeAgo, useNow } from '../lib/time';
 import { Avatar, Loading, Sheet, Toggle } from '../ui/bits';
 import { Alert, Field } from '../ui/fields';
+import { CallPanel } from './CallPanel';
 import { actionsFor, planFrom, sortTasks, useSpace } from './data';
 import type { Actions, PlanStep, SpaceView } from './data';
 import { PeoplePicker, TimeInput, useAction } from './parts';
@@ -38,6 +39,7 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const actions = useMemo(() => actionsFor(id), [id]);
   const [person, setPerson] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [calling, setCalling] = useState(false);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
 
@@ -158,6 +160,9 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
               <AskBar
                 view={view}
                 actions={actions}
+                onCall={() => {
+                  setCalling(true);
+                }}
                 onWorkflow={(next) => {
                   setDrafts((d) => ({ ...d, new: next }));
                   go({ page: 'space', id, tab: 'workflows' });
@@ -179,6 +184,14 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         )}
       </main>
 
+      {calling && (
+        <CallPanel
+          view={view}
+          onClose={() => {
+            setCalling(false);
+          }}
+        />
+      )}
       <PersonSheet
         view={view}
         actions={actions}
@@ -253,7 +266,14 @@ function History({ view }: { view: SpaceView }) {
 
 const EXAMPLES = ['Someone to pick up a parcel today', 'A ride to the airport tomorrow at 9, then water my plants'];
 
-function AskBar({ view, actions, onWorkflow }: { view: SpaceView; actions: Actions; onWorkflow: (editing: Editing) => void }) {
+interface AskBarProps {
+  view: SpaceView;
+  actions: Actions;
+  onCall: () => void;
+  onWorkflow: (editing: Editing) => void;
+}
+
+function AskBar({ view, actions, onCall, onWorkflow }: AskBarProps) {
   const { busy, error, run, setError } = useAction();
   const [text, setText] = useState('');
   const [left, setLeft] = useState<string[]>([]);
@@ -331,8 +351,11 @@ function AskBar({ view, actions, onWorkflow }: { view: SpaceView; actions: Actio
         >
           <ListPlus size={15} />
         </button>
+        <button type="button" className="btn btn-ghost btn-small" title="Say it instead of typing" onClick={onCall}>
+          <Phone size={14} /> Call
+        </button>
         <button type="submit" className="btn btn-primary btn-small" disabled={busy || !text.trim()}>
-          {busy ? 'Planning…' : 'Ask Huddle'} <ArrowUp size={14} />
+          {busy ? 'Planning…' : 'Ask'} <ArrowUp size={14} />
         </button>
       </div>
     </form>

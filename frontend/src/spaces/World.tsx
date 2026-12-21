@@ -1,7 +1,7 @@
 import { Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
-import { Plus } from 'lucide-react';
+import { Phone, Plus } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 import { Component, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ComponentRef, ReactNode, RefObject } from 'react';
@@ -96,13 +96,13 @@ function PersonLabel({ view, member, chosen, compact, onPerson }: Omit<Props, 'c
         }}
       >
         <span className="world-name">
-          <i />
+          {mood === 'calling' ? <Phone size={11} /> : <i />}
           {member.id === view.me ? 'You' : member.name}
         </span>
         {!compact && (
           <small>
-            {first ? first.title : line}
-            {tasks.length > 1 && ` +${String(tasks.length - 1)}`}
+            {first && mood !== 'calling' ? first.title : line}
+            {mood !== 'calling' && tasks.length > 1 && ` +${String(tasks.length - 1)}`}
           </small>
         )}
       </button>
