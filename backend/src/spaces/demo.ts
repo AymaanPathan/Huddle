@@ -2,7 +2,8 @@ import type { MemberInput, SpaceHub } from './hub.js';
 import type { Space } from './store.js';
 import type { Member, PlanStep } from './types.js';
 
-// The ready-made space for trying Huddle: fixed people, with tasks in every state. Nothing is ever sent.
+// The ready-made space for trying Huddle: fixed people who all ask and all help, with tasks in every state.
+// Nothing is ever sent.
 
 const PEOPLE = [
   { name: 'Dad', relation: 'Father, lives alone', skills: ['cooking', 'gardening'], allowCalls: true },
@@ -40,8 +41,8 @@ export function createDemo(hub: SpaceHub, owner: { id: string; name: string }, t
     return member;
   };
   const id = (name: Name): string => who(name).id;
-  const start = (title: string, steps: PlanStep[]): void => {
-    hub.addPlan(space, { title, steps }, me, { start: true });
+  const start = (title: string, steps: PlanStep[], by: Member = me): void => {
+    hub.addPlan(space, { title, steps }, by, { start: true });
   };
   const task = (title: string) => {
     const found = [...space.tasks.values()].find((t) => t.title === title);
@@ -49,16 +50,16 @@ export function createDemo(hub: SpaceHub, owner: { id: string; name: string }, t
     return found;
   };
 
-  const finished: [string, Name][] = [
-    ["Water Dad's plants", 'Rosa'],
-    ['Feed the cat', 'Rosa'],
-    ["Collect Dad's prescription", 'Rosa'],
-    ['Return the library books', 'Bob'],
-    ['Pick up the parcel', 'Bob'],
-    ['Change the hallway bulb', 'Daniel'],
+  const finished: [title: string, by: Name, asked: Name][] = [
+    ["Water Dad's plants", 'Rosa', 'Dad'],
+    ["Feed Jack's cat", 'Rosa', 'Jack'],
+    ["Collect Dad's prescription", 'Rosa', 'Dad'],
+    ["Return Rosa's library books", 'Bob', 'Rosa'],
+    ["Pick up Daniel's parcel", 'Bob', 'Daniel'],
+    ["Change Rosa's hallway bulb", 'Daniel', 'Rosa'],
   ];
-  for (const [title, name] of finished) {
-    start(title, [step(title, [id(name)])]);
+  for (const [title, name, asked] of finished) {
+    start(title, [step(title, [id(name)])], who(asked));
     hub.answer(space, task(title), who(name), 'yes');
     hub.finish(space, task(title), who(name));
   }
@@ -69,10 +70,11 @@ export function createDemo(hub: SpaceHub, owner: { id: string; name: string }, t
   ]);
   hub.answer(space, task('Drive Dad to the dentist'), who('Bob'), 'yes');
 
-  start('Kitchen tap', [step("Fix Dad's kitchen tap", [id('Daniel')], { skill: 'repairs', details: 'It drips all night. Tools are under the sink.' })]);
+  const tap = step("Fix Rosa's kitchen tap", [id('Daniel')], { skill: 'repairs', details: 'It drips all night. Tools are under the sink.' });
+  start('Kitchen tap', [tap], who('Rosa'));
 
-  start('Printer', [step("Set up Dad's new printer", [id('Jack')], { skill: 'computers' })]);
-  hub.answer(space, task("Set up Dad's new printer"), who('Jack'), 'no');
+  start('Printer', [step("Set up Bob's new printer", [id('Jack')], { skill: 'computers' })], who('Bob'));
+  hub.answer(space, task("Set up Bob's new printer"), who('Jack'), 'no');
 
   hub.saveWorkflow(space, null, {
     name: "Dad's weekly shop",

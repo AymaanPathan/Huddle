@@ -1,9 +1,9 @@
 import type { AiProvider } from '../ai/providers/types.js';
 import { SpaceError } from './hub.js';
 import type { SpaceHub } from './hub.js';
-import { planRequest } from './planner.js';
+import { PLAN_WITHIN_MS, planRequest } from './planner.js';
 import type { Space } from './store.js';
-import type { Member, PlanResult } from './types.js';
+import type { Member, Plan, PlanResult } from './types.js';
 
 const HOUR_MS = 60 * 60_000;
 /** Each request is an AI call, so nobody can run up the bill. */
@@ -17,10 +17,11 @@ export class Requests {
   constructor(
     private readonly hub: SpaceHub,
     private readonly planner: AiProvider,
+    private readonly withinMs = PLAN_WITHIN_MS,
   ) {}
 
-  /** `asWorkflow` gives the plan back to check, and makes no tasks. */
-  async ask(space: Space, by: Member, text: string, asWorkflow = false): Promise<PlanResult> {
+  /** Turns words into a plan, and saves nothing. */
+  async plan(space: Space, by: Member, text: string): Promise<Plan> {
     const { id } = space.info;
     const now = Date.now();
     const recent = (this.recent.get(id) ?? []).filter((at) => now - at < HOUR_MS);
@@ -29,15 +30,20 @@ export class Requests {
     this.recent.set(id, [...recent, now]);
     this.busy.add(id);
     try {
-      const plan = await planRequest(this.planner, this.hub, space, by, text);
-      const { notSupported } = plan;
-      if (plan.steps.length === 0) return { planId: null, workflow: null, notSupported: notSupported.length > 0 ? notSupported : [text] };
-      if (plan.repeat || asWorkflow) return { planId: null, workflow: plan, notSupported };
-      this.hub.log(space, 'request', `${by.name} asked: ${text}`, null, by.id);
-      return { planId: this.hub.addPlan(space, plan, by, { start: space.info.autopilot }), workflow: null, notSupported };
+      return await planRequest(this.planner, this.hub, space, by, text, { withinMs: this.withinMs });
     } finally {
       this.busy.delete(id);
     }
+  }
+
+  /** `asWorkflow` gives the plan back to check, and makes no tasks. */
+  async ask(space: Space, by: Member, text: string, asWorkflow = false): Promise<PlanResult> {
+    const plan = await this.plan(space, by, text);
+    const { notSupported } = plan;
+    if (plan.steps.length === 0) return { planId: null, workflow: null, notSupported: notSupported.length > 0 ? notSupported : [text] };
+    if (plan.repeat || asWorkflow) return { planId: null, workflow: plan, notSupported };
+    this.hub.log(space, 'request', `${by.name} asked: ${text}`, null, by.id);
+    return { planId: this.hub.addPlan(space, plan, by, { start: space.info.autopilot }), workflow: null, notSupported };
   }
 
   /** The same, from a text message. What happened is texted back. */

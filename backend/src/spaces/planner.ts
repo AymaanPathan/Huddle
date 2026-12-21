@@ -7,6 +7,8 @@ import type { Member, Plan, PlanStep, Repeat } from './types.js';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MAX_ATTEMPTS = 3;
+/** On the page, someone can wait a while for a good plan. */
+export const PLAN_WITHIN_MS = 45_000;
 
 export const TimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 18:30.');
 const RepeatSchema = z.object({ days: z.array(z.number().int().min(0).max(6)).min(1), time: TimeSchema });
@@ -34,8 +36,8 @@ const AiPlanSchema = z.object({
   steps: z
     .array(
       z.object({
-        title: z.string().describe('What one person has to do, as an instruction, e.g. "Drive Dad to the dentist".'),
-        details: z.string().describe('Facts from the request that person needs. "" if none.'),
+        title: z.string().describe(`What one person has to do, as an instruction. Say whose it is, e.g. "Feed Maria's cat", never "Feed my cat" or "Feed the cat". No day or time in it.`),
+        details: z.string().describe('Facts from the request that person needs. "" if none. Never what the request leaves out.'),
         skill: z.string().describe('What it takes, one or two words, e.g. "driving". "" if anyone can.'),
         people: z.array(z.string()).describe('Ids of who to ask, best first. The next one is asked if the first says no.'),
         dueInDays: z.number().int().nullable().describe('0 is the day it starts, 1 the day after. null if no deadline was given.'),
@@ -48,7 +50,7 @@ const AiPlanSchema = z.object({
     .object({ days: z.array(z.number().int()).describe('0 is Sunday, 6 is Saturday.'), time: z.string().describe('"HH:MM"') })
     .nullable()
     .describe('Only if the request says it repeats, e.g. "every Tuesday at 7pm". Otherwise null.'),
-  notSupported: z.array(z.string()).describe('Parts of the request that are not in the steps, in plain words. [] if none.'),
+  notSupported: z.array(z.string()).describe('Things they asked for that are not in the steps, in plain words. For example "Book a table". A detail they did not mention, like a time or an address, does not belong here. Almost always [].'),
 });
 
 const TOOL: ToolDefinition = {
@@ -64,11 +66,12 @@ export async function planRequest(
   space: Space,
   by: Member,
   request: string,
-  now = new Date(),
+  { now = new Date(), withinMs = PLAN_WITHIN_MS }: { now?: Date; withinMs?: number } = {},
 ): Promise<Plan> {
   const people = [...space.members.values()].filter((m) => m.status !== 'declined');
   const shortIds = new Map(people.map((m, i) => [`p${String(i + 1)}`, m.id]));
   const messages: ChatMessage[] = [{ role: 'user', text: request }];
+  const deadline = AbortSignal.timeout(withinMs);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     let message: AssistantMessage;
@@ -79,7 +82,7 @@ export async function planRequest(
         tools: [TOOL],
         allowTools: true,
         maxTokens: 4000,
-        signal: AbortSignal.timeout(45_000),
+        signal: deadline,
         onText: () => undefined,
       }));
     } catch (err) {
@@ -98,8 +101,9 @@ export async function planRequest(
     let problems: string[];
     if (parsed.success) {
       const result = toPlan(parsed.data, shortIds, space.info.timeZone, now);
-      problems = result.plan ? hub.planProblems(space, result.plan) : result.problems;
-      if (result.plan && (problems.length === 0 || result.plan.steps.length === 0)) return result.plan;
+      if (result.plan) checkPeople(result, space, by, request);
+      problems = result.plan ? [...result.problems, ...hub.planProblems(space, result.plan)] : result.problems;
+      if (result.plan && (result.plan.steps.length === 0 || problems.length === 0)) return result.plan;
     } else {
       problems = [z.prettifyError(parsed.error)];
     }
@@ -114,6 +118,30 @@ export async function planRequest(
   }
   throw new Error('no usable plan');
 }
+
+/** What weaker models get wrong: giving the job to the person who needs help, and writing who does it into the title. */
+function checkPeople({ plan, problems }: { plan: Plan | null; problems: string[] }, space: Space, by: Member, request: string): void {
+  // In a call, the request also has Huddle's own "I'll ask…".
+  const theirWords = request.replace(/^Huddle: .*$/gm, '');
+  const doesItAlone = /\b(i'll|i will|i can|i'm going to|remind me|myself)\b/i.test(theirWords);
+  plan?.steps.forEach((step, i) => {
+    // "Water my plants" would mean the plants of whoever is asked.
+    step.title = step.title.replace(/\bmy\b/gi, `${by.name}'s`).slice(0, 120);
+    const same = plan.steps.findIndex((s) => s.title.toLowerCase() === step.title.toLowerCase());
+    if (same < i) problems.push(`Steps ${String(same + 1)} and ${String(i + 1)} are the same job. Make it one step, with everyone who could do it in people.`);
+    const others = step.people.filter((id) => id !== by.id);
+    if (!doesItAlone && step.people.length > 0) {
+      if (others.length > 0) step.people = others;
+      else problems.push(`Step ${String(i + 1)}: ${by.name} is the one who needs help, so ask other people.`);
+    }
+    const opening = step.title.toLowerCase();
+    const named = [...space.members.values()].find((m) => new RegExp(`^${escaped(m.name.toLowerCase())}(?![\\p{L}'’])`, 'u').test(opening));
+    if (named || /^(ask|backup)\b/.test(opening)) {
+      problems.push(`Step ${String(i + 1)}: the title "${step.title}" must only say what to do, starting with a verb. Who does it belongs in people.`);
+    }
+  });
+}
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Some AIs write "None" instead of null, or send an object as text, and repeat it when corrected. */
 function tidy(value: unknown): unknown {
@@ -133,6 +161,8 @@ function tidy(value: unknown): unknown {
 }
 const TEXT_FIELDS = new Set(['title', 'details', 'skill']);
 
+const NOT_SAID = /\b(not|no|nobody|never|wasn't|weren't|isn't|aren't|didn't)\b.*\b(given|said|say|specified|mentioned|stated|named|provided|suited)\b|\b(unspecified|missing|backup)\b/i;
+
 /** A day without a time means by that evening. */
 const EVENING = '20:00';
 
@@ -143,7 +173,8 @@ function toPlan(
   now: Date,
 ): { plan: Plan | null; problems: string[] } {
   const problems: string[] = [];
-  const left = [...ai.notSupported];
+  // A remark about what wasn't said is not something Huddle can't do.
+  const left = ai.steps.length === 0 ? [...ai.notSupported] : ai.notSupported.filter((part) => !NOT_SAID.test(part));
   const dueOf = ({ dueInDays, dueTime, title }: (typeof ai.steps)[number]): PlanStep['due'] => {
     const day = dueInDays ?? 0;
     const time = dueTime ?? (day > 0 ? EVENING : null);
@@ -197,14 +228,16 @@ ${list.join('\n')}
 
 The request is from ${by.name} (id "p${String(people.indexOf(by) + 1)}"). "Me" and "I" mean ${by.name}.
 Now it is ${DAY_NAMES[here.day] ?? ''} ${here.date}, ${here.time} (${space.info.timeZone}).
+dueInDays for each day: ${DAY_NAMES.map((_, i) => `${DAY_NAMES[(here.day + i) % 7] ?? ''} ${String(i)}${i === 0 ? ' (today)' : ''}`).join(', ')}.
 
 Rules:
 - Call ${TOOL.name} once. Use as few steps as possible: one step is one job for one person. Do not add steps nobody asked for, such as "confirm" or "let everyone know".
 - If the request names people, ask exactly them, in that order. "Bob, or Jack if he can't" is people [Bob, Jack] in one step, not two steps.
 - If it names nobody, choose people whose skills and hours fit, best first, and up to two others as backup. Prefer people who are free when it is needed.
+- If nobody has the skill, still choose people who could reasonably do it, such as anyone able to run an errand or do simple chores. Return no steps only when it can't be a favour at all.
 - Never ask the person the help is for, or ${by.name}, unless the request says they will do it.
 - Use "after" only when a step really cannot start before another is done.
 - Only give a deadline that the request gives. "Tonight" is 20:00, "this afternoon" 17:00, "in the morning" 10:00.
 - If the request repeats, set repeat to when Huddle should start asking, and count dueInDays from that day.
-- Put anything you cannot turn into a step in notSupported. Never leave something out silently. If nothing fits these people, return no steps.`;
+- Put anything you cannot turn into a step in notSupported. Missing details are fine: plan without them, and don't list them. Never leave something out silently. If nothing fits these people, return no steps.`;
 }

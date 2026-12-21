@@ -50,10 +50,12 @@ export interface SpaceHubOptions {
   phone: SpacePhone;
   /** Where links in text messages point, e.g. "https://huddle.example". */
   publicUrl: string;
+  /** The number people call and text. Shown to members of live spaces. */
+  number?: string;
   now?: () => Date;
 }
 
-interface Match {
+export interface Match {
   space: Space;
   member: Member;
 }
@@ -71,13 +73,17 @@ export class SpaceHub {
   private readonly store: SpaceStore;
   private readonly phone: SpacePhone;
   private readonly publicUrl: string;
+  private readonly number: string;
   private readonly now: () => Date;
+  /** People talking with Huddle right now, and how to tell them something in that call. */
+  private readonly onCall = new Map<string, (text: string) => void>();
   private nextCode = 1;
 
-  constructor({ store, phone, publicUrl, now }: SpaceHubOptions) {
+  constructor({ store, phone, publicUrl, number, now }: SpaceHubOptions) {
     this.store = store;
     this.phone = phone;
     this.publicUrl = publicUrl;
+    this.number = number ?? '';
     this.now = now ?? (() => new Date());
     for (const space of store.load()) {
       this.spaces.set(space.info.id, space);
@@ -343,7 +349,7 @@ export class SpaceHub {
     this.retryWaiting(space);
   }
 
-  private declineInvite(space: Space, member: Member): void {
+  declineInvite(space: Space, member: Member): void {
     Object.assign(member, { status: 'declined', invite: null });
     this.saveMember(space, member);
     this.log(space, 'no', `${member.name} said no to the invitation`, null, member.id);
@@ -492,7 +498,7 @@ export class SpaceHub {
     if (left.length === 0) {
       if (this.park(space, task, 'stuck', whyStuck(space, task))) {
         this.log(space, 'problem', `Nobody can do "${task.title}" yet`, task);
-        this.tellRequester(space, task, `Nobody could do "${task.title}". Open Huddle to choose someone.`);
+        this.tellRequester(space, task, `Nobody could do "${task.title}".`, ' Open Huddle to choose someone.');
       }
       return;
     }
@@ -520,6 +526,19 @@ export class SpaceHub {
     } else {
       this.park(space, task, 'stuck', `${left.map((m) => m.name).join(' and ')} gave no hours when they can help`);
     }
+  }
+
+  /** Someone takes a task without being asked. */
+  volunteer(space: Space, task: Task, member: Member, note = ''): void {
+    if (!isOpen(task) || task.status === 'draft') throw new SpaceError('This task is not open.');
+    if (this.earlierOpen(space, task)) throw new SpaceError('An earlier task has to be done first.');
+    if (task.holder === member.id) return;
+    if (task.holder) throw new SpaceError(`${space.members.get(task.holder)?.name ?? 'Someone else'} is already doing this.`);
+    this.release(space, task, 'it is taken care of');
+    task.tries = task.tries.filter((t) => t.member !== member.id);
+    if (!task.people.includes(member.id)) task.people.push(member.id);
+    task.tries.push({ member: member.id, at: this.now().toISOString(), channel: 'call', answer: 'yes' });
+    this.accept(space, task, member, note);
   }
 
   /** People who were not asked yet, best first. */
@@ -612,11 +631,13 @@ export class SpaceHub {
 
   /** The question as it is said on the phone. */
   spokenQuestion(space: Space, task: Task, member: Member): string {
-    const details = task.details ? ` ${task.details}.` : '';
-    return `Hi ${member.name}, this is Huddle, calling for ${this.asker(space, task)}. Can you do this${this.by(space, task)}? ${task.title}.${details}`;
+    const details = task.details ? ` ${task.details.replace(/[.!?]$/, '')}.` : '';
+    const by = task.due ? ` by ${this.spokenClock(space, new Date(task.due))}` : '';
+    return `Hi ${member.name}, it's Huddle, calling for ${this.asker(space, task)}. ${task.title}${by}.${details} Can you do it?`;
   }
 
-  private asker(space: Space, task: Task): string {
+  /** Who a task is for: the person who asked, or the space when a workflow did. */
+  asker(space: Space, task: Task): string {
     return space.members.get(task.requestedBy ?? '')?.name ?? space.info.name;
   }
 
@@ -624,7 +645,8 @@ export class SpaceHub {
     return task.due ? ` by ${this.clock(space, new Date(task.due))}` : '';
   }
 
-  answer(space: Space, task: Task, member: Member, answer: 'yes' | 'no' | 'silence'): void {
+  /** `note` is what they added to a yes, e.g. "after 6". The person who asked hears it too. */
+  answer(space: Space, task: Task, member: Member, answer: 'yes' | 'no' | 'silence', note = ''): void {
     const own = task.tries.findLast((t) => t.member === member.id);
     if (!own) throw new SpaceError(`${member.name} was not asked to do this.`);
     if (!isOpen(task)) throw new SpaceError('This task is already finished.');
@@ -640,7 +662,7 @@ export class SpaceHub {
       // They answered late, and someone else was being asked.
       if (!isAsked) this.release(space, task, 'it is taken care of');
       own.answer = 'yes';
-      this.accept(space, task, member);
+      this.accept(space, task, member, note);
       return;
     }
     const had = task.holder === member.id;
@@ -654,10 +676,14 @@ export class SpaceHub {
     this.advance(space, task);
   }
 
-  private accept(space: Space, task: Task, member: Member): void {
+  private accept(space: Space, task: Task, member: Member, note = ''): void {
     Object.assign(task, { status: 'accepted', holder: member.id, problem: null });
     this.saveTask(space, task);
-    this.log(space, 'yes', `${member.name} is doing "${task.title}"`, task, member.id);
+    const added = note ? ` They said: ${note}` : '';
+    this.log(space, 'yes', `${member.name} is doing "${task.title}".${added}`.replace(/\.$/, ''), task, member.id);
+    if (task.requestedBy && task.requestedBy !== member.id) {
+      this.tellRequester(space, task, `${member.name} said yes to "${task.title}".${added}`);
+    }
   }
 
   private noAnswer(space: Space, task: Task, attempt: Try, answer: 'silence' | 'failed'): void {
@@ -714,8 +740,12 @@ export class SpaceHub {
     return isNew;
   }
 
-  private tellRequester(space: Space, task: Task, text: string): void {
-    this.text(space, space.members.get(task.requestedBy ?? '') ?? this.owner(space), text);
+  /** Said in their call if they are talking with Huddle right now, otherwise sent by text. */
+  private tellRequester(space: Space, task: Task, text: string, onlyInText = ''): void {
+    const member = space.members.get(task.requestedBy ?? '') ?? this.owner(space);
+    const tell = this.onCall.get(member.id);
+    if (tell) tell(text);
+    else this.text(space, member, text + onlyInText);
   }
 
   private planTasks(space: Space, planId: string): Task[] {
@@ -773,6 +803,38 @@ export class SpaceHub {
     } else if (task.status === 'accepted' && waited > AUTOPLAY_DONE_MS) {
       this.finish(space, task, actor);
     }
+  }
+
+  // ── Calls ──────────────────────────────────────────────────
+
+  /** Who is calling from this number, in every live space they are in. */
+  callers(phone: string): Match[] {
+    const matches: Match[] = [];
+    for (const space of this.spaces.values()) {
+      if (!space.info.live || !phone) continue;
+      for (const member of space.members.values()) {
+        if (member.phone === phone && member.status !== 'declined') matches.push({ space, member });
+      }
+    }
+    return matches;
+  }
+
+  /** Someone is on the phone with Huddle. Call the result when they hang up. */
+  startCall(space: Space, member: Member, tell: (text: string) => void): () => void {
+    this.onCall.set(member.id, tell);
+    this.log(space, 'info', `${member.name} is talking with Huddle`, null, member.id);
+    return () => {
+      if (this.onCall.get(member.id) !== tell) return;
+      this.onCall.delete(member.id);
+      this.changed(space);
+    };
+  }
+
+  /** Practice keeps what was said, so the owner can read it. Real calls are not written down. */
+  saidOnCall(space: Space, member: Member, from: 'huddle' | 'member', text: string): void {
+    if (space.info.live) return;
+    this.store.addMessage(space.info.id, { memberId: member.id, at: this.now().toISOString(), from, channel: 'call', text });
+    this.changed(space);
   }
 
   // ── Messages ───────────────────────────────────────────────
@@ -875,7 +937,7 @@ export class SpaceHub {
     const invited = matches.find(({ member }) => member.status === 'invited');
     if (invited && kind === 'yes') {
       this.joined(invited.space, invited.member, via);
-      return `Welcome to "${invited.space.info.name}"! You can text Huddle too, when you need something.`;
+      return `Welcome to "${invited.space.info.name}"! When you need something, call or text this number.`;
     }
     if (invited && kind === 'no') {
       this.declineInvite(invited.space, invited.member);
@@ -896,6 +958,8 @@ export class SpaceHub {
     return {
       ...info,
       autoplay: autoplaySince !== null,
+      number: info.live ? this.number : '',
+      onCall: [...space.members.keys()].filter((id) => this.onCall.has(id)),
       me: me.id,
       isOwner,
       members: [...space.members.values()].map(({ phone, accountId, invite, ...m }) => {
@@ -917,6 +981,20 @@ export class SpaceHub {
       events: this.store.events(info.id, 60),
       messages: isOwner && !info.live ? this.store.messages(info.id, 200) : [],
     };
+  }
+
+  /** "6 PM", "tomorrow at 11 AM" or "Saturday at 9:30 AM", the way people say it. */
+  spokenClock(space: Space, at: Date): string {
+    const { timeZone } = space.info;
+    const now = this.now();
+    const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(at).replace(':00', '');
+    const { date } = localNow(timeZone, at);
+    if (date === localNow(timeZone, now).date) return time;
+    if (date === localNow(timeZone, new Date(now.getTime() + 86_400_000)).date) return `tomorrow at ${time}`;
+    if (date === localNow(timeZone, new Date(now.getTime() - 86_400_000)).date) return `yesterday at ${time}`;
+    const isNear = Math.abs(at.getTime() - now.getTime()) < 6 * 86_400_000;
+    const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', ...(isNear ? {} : { month: 'long', day: 'numeric' }) }).format(at);
+    return `${day} at ${time}`;
   }
 
   private clock(space: Space, at: Date): string {
@@ -966,6 +1044,14 @@ export function pendingTry(task: Task): Try | undefined {
   if (task.status !== 'asking') return undefined;
   return last?.answer === null ? last : undefined;
 }
+
+export const isOwner = (space: Space, member: Member): boolean => member.accountId === space.info.ownerId;
+
+/** Dropping a task, or choosing someone else for it. */
+export const mayManage = (space: Space, task: Task, member: Member): boolean => isOwner(space, member) || task.requestedBy === member.id;
+
+export const mayFinish = (space: Space, task: Task, member: Member): boolean =>
+  mayManage(space, task, member) || task.tries.some((t) => t.member === member.id);
 
 function whyStuck(space: Space, task: Task): string {
   if (task.tries.length === 0) return 'Nobody in the plan can be asked';

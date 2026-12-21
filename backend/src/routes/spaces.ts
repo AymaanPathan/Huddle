@@ -5,7 +5,7 @@ import { accountOf, requireAccount } from '../accounts/auth.js';
 import { isGuest } from '../accounts/accounts.js';
 import type { AccountStore } from '../accounts/accounts.js';
 import { createDemo } from '../spaces/demo.js';
-import { SpaceError } from '../spaces/hub.js';
+import { mayFinish, mayManage, SpaceError } from '../spaces/hub.js';
 import type { SpaceHub } from '../spaces/hub.js';
 import { StepSchema, TimeSchema, WorkflowSchema } from '../spaces/planner.js';
 import type { Requests } from '../spaces/requests.js';
@@ -233,8 +233,7 @@ export function createSpacesRouter(hub: SpaceHub, requests: Requests, accounts: 
       const task = taskOf(space, req);
       const { as } = z.object({ as: z.string() }).parse(req.body);
       const by = actor(space, me, as);
-      const mayFinish = space.info.ownerId === by.accountId || task.requestedBy === by.id || task.tries.some((t) => t.member === by.id);
-      if (!mayFinish) throw new SpaceError('Only the person doing this, or who asked for it, can mark it as done.');
+      if (!mayFinish(space, task, by)) throw new SpaceError('Only the person doing this, or who asked for it, can mark it as done.');
       hub.finish(space, task, by);
     });
   });
@@ -242,7 +241,7 @@ export function createSpacesRouter(hub: SpaceHub, requests: Requests, accounts: 
     run(res, () => {
       const { space, me } = here(res);
       const task = taskOf(space, req);
-      if (task.requestedBy !== me.id) needOwner(space, me);
+      if (!mayManage(space, task, me)) needOwner(space, me);
       const member = space.members.get(z.object({ member: z.string() }).parse(req.body).member);
       if (!member) throw new SpaceError('This person was removed.');
       hub.askPerson(space, task, member);
@@ -252,7 +251,7 @@ export function createSpacesRouter(hub: SpaceHub, requests: Requests, accounts: 
     run(res, () => {
       const { space, me } = here(res);
       const task = taskOf(space, req);
-      if (task.requestedBy !== me.id) needOwner(space, me);
+      if (!mayManage(space, task, me)) needOwner(space, me);
       hub.cancel(space, task, me);
     });
   });

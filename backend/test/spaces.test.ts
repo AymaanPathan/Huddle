@@ -156,7 +156,9 @@ test('silence counts as no, but a late yes still works', () => {
   assert.equal(askedNow(space, task), 'Jack');
   hub.answer(space, task, bob, 'yes');
   assert.equal(task.holder, bob.id);
-  assert.match(hub.view(space, hub.owner(space)).messages.at(-1)?.text ?? '', /No need to do "Drive"/, 'Jack hears about it');
+  const told = hub.view(space, hub.owner(space)).messages.slice(-2).map((m) => m.text);
+  assert.match(told[0] ?? '', /No need to do "Drive"/, 'Jack hears about it');
+  assert.match(told[1] ?? '', /Bob said yes to "Drive"/, 'and so does the person who asked');
   assert.throws(() => { hub.answer(space, task, jack, 'yes'); }, /Bob is already doing this/);
 });
 
@@ -439,6 +441,17 @@ test('create a space, invite, join by link, plan, approve, answer and finish', a
   assert.match(sloppy.body.notSupported[0] ?? '', /00:00 has already passed/);
   assert.equal((await read(sam)).tasks.find((t) => t.plan.id === sloppy.body.planId)?.due, null);
 
+  // Weaker models give the job to the person who asked, or write who does it into the title.
+  const [doer] = good.steps[0]?.people ?? [];
+  answers = [
+    { ...good, steps: [{ ...good.steps[0], title: 'Ask someone to drive' }] },
+    { ...good, steps: [{ ...good.steps[0], title: 'Drive to the airport', people: ['p1', doer] }] },
+  ];
+  const fixed = await http<PlanResult>(sam, 'POST', `${at}/requests`, { text: 'Someone to drive me' });
+  const [drive] = (await read(sam)).tasks.filter((t) => t.plan.id === fixed.body.planId);
+  assert.equal(drive?.title, 'Drive to the airport');
+  assert.ok(drive.people.length === 1 && drive.people[0] !== (await read(sam)).me, 'Sam is not asked to drive Sam');
+
   answers = [{ ...good, repeat: { days: [2], time: '19:00' } }];
   const repeated = await http<PlanResult>(sam, 'POST', `${at}/requests`, { text: 'Every Tuesday…' });
   assert.deepEqual([repeated.body.planId, repeated.body.workflow?.repeat?.time], [null, '19:00'], 'a workflow is checked before it is saved');
@@ -467,7 +480,12 @@ test('Twilio webhooks: a text, and a call that asks', async () => {
   const planId = hub.addPlan(space, { title: 'P', steps: [step('Feed the cat', [ana])] }, null, { start: true });
   const task = first(tasksOf(space, planId));
   const query = new URLSearchParams({ space: space.info.id, task: task.id, member: ana.id }).toString();
-  assert.match(await post(`/spaces/ask?${query}`, {}), /<Gather.*Can you do this\? Feed the cat\./s);
+  const asked = await post(`/spaces/ask?${query}`, {});
+  assert.match(asked, /<ConversationRelay[^>]*url="wss:\/\/huddle\.test\/relay\/space"[^>]*ignoreBackchannel="true"/);
+  assert.match(asked, /calling for Z\. Feed the cat\. Can you do it\?/);
+  const broken = await post(`/spaces/call-ended?${query}`, { SessionStatus: 'failed', CallStatus: 'in-progress' });
+  assert.match(broken, /<Redirect>[^<]*\/spaces\/ask\?[^<]*simple=1/, 'the simple voice takes over');
+  assert.match(await post(`/spaces/ask?${query}&simple=1`, {}), /<Gather.*Feed the cat\. Can you do it\?/s);
   assert.match(await post(`/spaces/ask-answer?${query}`, { SpeechResult: 'Sure, I can.' }), /thank you/);
   assert.equal(task.holder, ana.id);
   await post(`/spaces/ask-status?${query}`, { CallStatus: 'completed' });

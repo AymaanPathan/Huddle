@@ -164,6 +164,10 @@ export interface SpaceView extends Omit<SpaceInfo, 'ownerId' | 'autoplaySince'> 
   me: string;
   isOwner: boolean;
   autoplay: boolean;
+  /** The number to call or text. Empty in practice. */
+  number: string;
+  /** People talking with Huddle right now. */
+  onCall: string[];
   members: MemberView[];
   tasks: TaskView[];
   workflows: Workflow[];
