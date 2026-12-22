@@ -1,0 +1,305 @@
+import { Check, MessageSquare, Phone, UserRound } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef } from 'react';
+import { clock } from '../lib/time';
+import { Avatar } from '../ui/bits';
+import { Alert } from '../ui/fields';
+import type { Actions, SpaceView } from './data';
+import { useAction } from './parts';
+import { COLOR } from './Stage';
+import { conversation, STEPS, storyOf } from './situation';
+import type { PersonState, Situation } from './situation';
+
+// The live side of the screen: what was asked, how far it got, the call as it is spoken,
+// and what happened, one plain sentence at a time.
+
+interface Props {
+  view: SpaceView;
+  actions: Actions;
+  list: Situation[];
+  shown: Situation | null;
+  onShow: (id: string) => void;
+  states: Map<string, PersonState>;
+  focus: string | null;
+  onFocus: (id: string) => void;
+  onProfile: (id: string) => void;
+  onTasks: () => void;
+}
+
+export function Live({ view, actions, list, shown, onShow, states, focus, onFocus, onProfile, onTasks }: Props) {
+  const nameOf = (id: string | null) => (id === view.me ? 'You' : (view.members.find((m) => m.id === id)?.name ?? 'Someone'));
+  const involved = shown ? view.members.filter((m) => states.get(m.id)?.involved) : [];
+
+  return (
+    <aside className="live" aria-label="What is happening">
+      {list.length > 1 && (
+        <div className="live-switch" role="tablist" aria-label="Requests">
+          {list.slice(0, 6).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={s.id === shown?.id}
+              className={`${s.id === shown?.id ? 'on' : ''} ${s.open ? '' : 'over'} ${s.stuck ? 'stuck' : ''}`}
+              onClick={() => {
+                onShow(s.id);
+              }}
+            >
+              <i />
+              {s.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {shown ? (
+        <Header view={view} actions={actions} s={shown} from={nameOf(shown.from)} onTasks={onTasks} />
+      ) : (
+        <div className="live-head quiet">
+          <p className="live-kicker">
+            <span className="live-dot calm" /> All quiet
+          </p>
+          <h2>Nothing needs anyone right now</h2>
+          <p className="live-status">
+            {view.number
+              ? `When someone calls or texts ${view.number}, you’ll see it here as it happens: who Huddle calls, what they say, and who is on the way.`
+              : 'Ask Huddle below, or press the phone to practise a call. You’ll see who Huddle asks, what they say, and who is on the way.'}
+          </p>
+        </div>
+      )}
+
+      {shown && involved.length > 0 && (
+        <div className="live-people" role="tablist" aria-label="People in this">
+          {involved.map((m) => {
+            const state = states.get(m.id);
+            if (!state) return null;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={focus === m.id}
+                className={focus === m.id ? 'on' : ''}
+                style={{ '--state': COLOR[state.kind] } as React.CSSProperties}
+                onClick={() => {
+                  onFocus(m.id);
+                }}
+              >
+                <Avatar name={m.name} size={26} />
+                <span>
+                  <b>{nameOf(m.id)}</b>
+                  <small>{state.line}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {focus && <Conversation view={view} actions={actions} member={focus} s={shown} state={states.get(focus) ?? null} name={nameOf(focus)} onProfile={onProfile} />}
+
+      {shown && <Story view={view} s={shown} />}
+    </aside>
+  );
+}
+
+function Header({ view, actions, s, from, onTasks }: { view: SpaceView; actions: Actions; s: Situation; from: string; onTasks: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div className="live-head">
+      <p className="live-kicker">
+        <span className={`live-dot ${s.open ? '' : 'calm'}`} />
+        {s.open ? 'Live' : 'Sorted'} · {clock(s.startedAt, view.timeZone)} · from {from}
+      </p>
+      <h2>{s.title}</h2>
+      {s.ask && <blockquote>“{s.ask}”</blockquote>}
+      <ol className={`live-steps ${s.stuck ? 'stuck' : ''}`} aria-label="Progress">
+        {STEPS.map((label, i) => (
+          <li key={label} className={i < s.step ? 'past' : i === s.step ? 'now' : ''}>
+            <i>{i < s.step && <Check size={10} strokeWidth={3} />}</i>
+            <span>{label}</span>
+          </li>
+        ))}
+      </ol>
+      <p className={`live-status ${s.stuck ? 'bad' : ''}`}>{s.status}</p>
+      {error && <Alert>{error}</Alert>}
+      {s.draft && view.isOwner && (
+        <div className="live-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={busy}
+            onClick={() => {
+              run(() => actions.startPlan(s.id));
+            }}
+          >
+            Start asking
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            disabled={busy}
+            onClick={() => {
+              run(() => actions.dropPlan(s.id));
+            }}
+          >
+            Drop it
+          </button>
+        </div>
+      )}
+      {s.stuck && (
+        <div className="live-actions">
+          <button type="button" className="btn btn-primary btn-small" onClick={onTasks}>
+            Choose someone
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ConversationProps {
+  view: SpaceView;
+  actions: Actions;
+  member: string;
+  s: Situation | null;
+  state: PersonState | null;
+  name: string;
+  onProfile: (id: string) => void;
+}
+
+/** The call or texts with one person, as they happen. */
+function Conversation({ view, actions, member, s, state, name, onProfile }: ConversationProps) {
+  const lines = conversation(view, member, s);
+  const list = useRef<HTMLOListElement>(null);
+  const last = lines.at(-1)?.id;
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' });
+  }, [last]);
+  const live = state?.kind === 'on-call';
+  const who = view.members.find((m) => m.id === member);
+
+  return (
+    <section className="live-call" aria-label={`With ${name}`}>
+      <header>
+        <span className={`live-call-badge ${live ? 'on' : ''}`} style={{ '--state': state ? COLOR[state.kind] : '#cfc6b8' } as React.CSSProperties}>
+          {live ? <Phone size={13} /> : <MessageSquare size={13} />}
+          {live ? 'On the phone now' : state?.line ?? 'Messages'}
+        </span>
+        <button
+          type="button"
+          className="hud-icon small"
+          title={`${name}: profile`}
+          aria-label={`${name}: profile`}
+          onClick={() => {
+            onProfile(member);
+          }}
+        >
+          <UserRound size={15} />
+        </button>
+      </header>
+      <h3>
+        Huddle <span>and</span> {name}
+      </h3>
+      {lines.length === 0 ? (
+        <p className="live-empty">
+          {view.isOwner || member === view.me
+            ? 'Nothing said yet. Calls and texts with them show up here word for word.'
+            : 'Only the person who made this space can read other people’s calls.'}
+        </p>
+      ) : (
+        <ol className="live-lines" ref={list}>
+          <AnimatePresence initial={false}>
+            {lines.map((m) => (
+              <motion.li
+                key={m.id}
+                className={m.from === 'huddle' ? 'from-huddle' : 'from-them'}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25 }}
+              >
+                <p>{m.text}</p>
+                <small>
+                  {m.from === 'huddle' ? 'Huddle' : (who?.name ?? name)} · {m.channel === 'call' ? 'call' : m.channel === 'text' ? 'text' : 'app'} · {clock(m.at, view.timeZone)}
+                </small>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+          {live && (
+            <li className="from-them typing" aria-label="Listening">
+              <i />
+              <i />
+              <i />
+            </li>
+          )}
+        </ol>
+      )}
+      {state?.task && <Answer view={view} actions={actions} member={member} state={state} name={name} />}
+    </section>
+  );
+}
+
+/** In practice the owner plays everyone's phone. In a live space you answer only for yourself. */
+function Answer({ view, actions, member, state, name }: { view: SpaceView; actions: Actions; member: string; state: PersonState; name: string }) {
+  const { busy, error, run } = useAction();
+  const task = state.task;
+  const may = member === view.me || (!view.live && view.isOwner);
+  if (!task || !may) return null;
+  const as = member === view.me ? '' : ` as ${name}`;
+  const buttons: { label: string; primary?: boolean; act: () => Promise<unknown> }[] = [];
+  if (state.kind === 'ringing' || state.kind === 'texted' || state.kind === 'on-call') {
+    if (task.status === 'asking') {
+      buttons.push({ label: `Yes, there in 10 min${as}`, primary: true, act: () => actions.answer(task.id, member, 'yes', 10) });
+      buttons.push({ label: 'Yes', act: () => actions.answer(task.id, member, 'yes') });
+      buttons.push({ label: 'Say no', act: () => actions.answer(task.id, member, 'no') });
+    }
+  } else if (state.kind === 'coming' || state.kind === 'yes') {
+    buttons.push({ label: `I’m there${as}`, primary: true, act: () => actions.here(task.id, member) });
+    buttons.push({ label: 'It’s done', act: () => actions.done(task.id, member) });
+  } else if (state.kind === 'there') {
+    buttons.push({ label: `It’s done${as}`, primary: true, act: () => actions.done(task.id, member) });
+  }
+  if (buttons.length === 0) return null;
+  return (
+    <div className="live-answer">
+      {error && <Alert>{error}</Alert>}
+      <small>{member === view.me ? task.title : `Practice: answer for ${name}`}</small>
+      <div>
+        {buttons.map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            className={`btn btn-small ${b.primary ? 'btn-primary' : 'btn-ghost'}`}
+            disabled={busy}
+            onClick={() => {
+              run(b.act);
+            }}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const MARK: Record<string, string> = { request: '•', ask: '↗', yes: '✓', no: '✕', here: '◉', done: '★', problem: '!', info: '·', join: '+', workflow: '↻' };
+
+function Story({ view, s }: { view: SpaceView; s: Situation }) {
+  const events = storyOf(view, s);
+  if (events.length === 0) return null;
+  return (
+    <details className="live-story" open>
+      <summary>What happened</summary>
+      <ol>
+        {events.map((e) => (
+          <li key={e.id} className={`event-${e.type}`}>
+            <time>{clock(e.at, view.timeZone)}</time>
+            <i aria-hidden="true">{MARK[e.type] ?? '·'}</i>
+            <span>{e.text}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}

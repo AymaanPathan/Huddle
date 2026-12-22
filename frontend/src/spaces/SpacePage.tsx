@@ -1,6 +1,10 @@
 import { ArrowUp, ChevronsUpDown, ListPlus, ListTodo, LogOut, Mic, Plus, Settings, Workflow, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { Live } from './Live';
+import { focusOf, situations, stateOf } from './situation';
+import type { PersonState } from './situation';
+import type { HuddleState } from './Stage';
 import type { SyntheticEvent } from 'react';
 import type { Me } from '../lib/api';
 import { go, href } from '../lib/route';
@@ -19,8 +23,8 @@ import type { Drafts, Editing } from './Workflows';
 import './spaces.css';
 import './hud.css';
 
-// 3D is big, so it comes after the tasks are already on the screen.
-const World = lazy(() => import('./World'));
+// 3D is big, so it comes after everything else is already on the screen.
+const Stage = lazy(() => import('./Stage'));
 
 
 interface SpacePageProps {
@@ -39,6 +43,11 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
   const [panel, setPanel] = useState(false);
+  const [shownId, setShownId] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<string | null>(null);
+  // Every second, so the time until someone gets there counts down.
+  const now = useNow(1000);
 
   if (gone) {
     return (
@@ -64,6 +73,14 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         }
       : null;
 
+  const list = situations(view, now);
+  const shown = list.find((x) => x.id === shownId) ?? list.find((x) => x.open) ?? null;
+  const states = new Map<string, PersonState>(view.members.map((m) => [m.id, stateOf(view, m, shown, now)]));
+  const autoFocus = focusOf(view, shown, states);
+  // What you clicked stays open while it takes part; otherwise it follows the conversation.
+  const focus = focusId && (!shown || states.get(focusId)?.involved) ? focusId : autoFocus;
+  const huddle = huddleOf(view, states, shown?.status ?? null, focus, now);
+
   const openTab = (next: SpaceTab) => {
     go({ page: 'space', id, tab: next });
   };
@@ -71,10 +88,15 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   return (
     <div className={`hud on-${tab} ${panel ? 'panel-open' : ''}`}>
       <Suspense fallback={<div className="street-stage street-wait" />}>
-        <World
+        <Stage
           view={view}
-          chosen={person}
-          onPerson={setPerson}
+          states={states}
+          huddle={huddle}
+          focus={focus}
+          from={shown?.from ?? null}
+          onPerson={(id) => {
+            setFocusId(id);
+          }}
           onHuddle={() => {
             setCalling(true);
           }}
@@ -169,8 +191,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
             <div className="hud-scroll">
               {onlyMe ? (
                 <div className="first-steps">
-                  <h2>Your village is ready. Now invite your people.</h2>
-                  <p>Everyone you add gets a cottage around the green. When Huddle asks them for help, you’ll see their phone ring, and see them walk over when they say yes.</p>
+                  <h2>Your space is ready. Now invite your people.</h2>
+                  <p>Everyone you add stands in the circle around Huddle. When Huddle calls or texts them, you’ll see it happen, read what they say, and see who is on the way.</p>
                   {add && (
                     <button type="button" className="btn btn-primary" onClick={add}>
                       <Plus size={15} /> Add your first person
@@ -185,6 +207,26 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
           </motion.section>
         )}
       </AnimatePresence>
+
+      {tab === 'world' && (
+        <Live
+          view={view}
+          actions={actions}
+          list={list}
+          shown={shown}
+          onShow={(id) => {
+            setShownId(id);
+            setFocusId(null);
+          }}
+          states={states}
+          focus={focus}
+          onFocus={setFocusId}
+          onProfile={setProfile}
+          onTasks={() => {
+            setPanel(true);
+          }}
+        />
+      )}
 
       <div className="hud-ask">
         <AskBar
@@ -206,8 +248,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
             <button
               type="button"
               className="hud-icon"
-              aria-label="Back to the village"
-              title="Back to the village"
+              aria-label="Close"
+              title="Close"
               onClick={() => {
                 openTab('world');
               }}
@@ -242,9 +284,10 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
       <PersonSheet
         view={view}
         actions={actions}
-        id={person}
+        id={person ?? profile}
         onClose={() => {
           setPerson(null);
+          setProfile(null);
         }}
       />
       <Sheet
@@ -607,3 +650,16 @@ function SpaceSettings({ view, actions }: { view: SpaceView; actions: Actions })
     </div>
   );
 }
+
+/** What Huddle is doing, from who it is talking with, and the last thing it said. */
+function huddleOf(view: SpaceView, states: Map<string, PersonState>, status: string | null, focus: string | null, now: Date): HuddleState {
+  const name = (id: string) => (id === view.me ? 'you' : (view.members.find((m) => m.id === id)?.name ?? 'someone'));
+  const onCall = view.members.filter((m) => states.get(m.id)?.kind === 'on-call').map((m) => name(m.id));
+  const ringing = view.members.filter((m) => states.get(m.id)?.kind === 'ringing').map((m) => name(m.id));
+  const line = onCall.length > 0 ? `Talking with ${onCall.join(' and ')}` : ringing.length > 0 ? `Calling ${ringing.join(' and ')}…` : status ? 'Keeping track' : 'Listening';
+  const said = [...view.messages].reverse().find((m) => m.from === 'huddle' && m.memberId === focus && m.channel === 'call');
+  const fresh = said && now.getTime() - Date.parse(said.at) < 25_000;
+  return { line, quote: fresh ? shorten(said.text) : null, talking: onCall.length > 0 };
+}
+
+const shorten = (text: string): string => (text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text);

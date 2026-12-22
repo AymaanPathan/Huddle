@@ -73,8 +73,9 @@ export const actionsFor = (id: string) => {
     addTask: (step: PlanStep) => request('POST', `${at}/tasks`, step),
     startPlan: (plan: string) => request('POST', `${at}/plans/${plan}/start`),
     dropPlan: (plan: string) => request('DELETE', `${at}/plans/${plan}`),
-    answer: (task: string, as: string, answer: 'yes' | 'no' | 'silence') => request('POST', `${at}/tasks/${task}/answer`, { as, answer }),
+    answer: (task: string, as: string, answer: 'yes' | 'no' | 'silence', minutes = 0) => request('POST', `${at}/tasks/${task}/answer`, { as, answer, minutes }),
     done: (task: string, as: string) => request('POST', `${at}/tasks/${task}/done`, { as }),
+    here: (task: string, as: string) => request('POST', `${at}/tasks/${task}/here`, { as }),
     askPerson: (task: string, member: string) => request('POST', `${at}/tasks/${task}/ask`, { member }),
     dropTask: (task: string) => request('DELETE', `${at}/tasks/${task}`),
     saveWorkflow: (workflow: string | null, input: WorkflowInput) =>
