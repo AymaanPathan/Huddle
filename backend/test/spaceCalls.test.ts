@@ -219,7 +219,8 @@ test('Bob calls, hears the plan, says yes, and hears when Rosa agrees', async ()
   await until(() => live.ended, 'the call ends after the goodbye');
   await live.hangUp();
   await until(() => spaces.view(space, bob).onCall.length === 0, 'the page shows the call is over');
-  assert.equal(spaces.view(space, spaces.owner(space)).messages.length, 0);
+  const kept = spaces.view(space, spaces.owner(space)).messages.filter((m) => m.channel === 'call');
+  assert.ok(kept.some((m) => m.from === 'member' && m.memberId === bob.id), 'the call is kept for the page');
 
   texts.length = 0;
   await post('/spaces/sms', { From: rosa.phone, Body: 'Done' });

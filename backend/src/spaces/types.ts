@@ -21,6 +21,8 @@ export interface Member {
   hours: Hours | null;
   timeZone: string;
   allowCalls: boolean;
+  /** About how many minutes away they live. Huddle asks the closest first when it is urgent. */
+  minutesAway?: number | null | undefined;
   status: MemberStatus;
   /** "practice" means someone played their part, so they never really agreed. */
   joinedVia: 'owner' | 'app' | 'text' | 'practice' | null;
@@ -75,7 +77,8 @@ export interface Task {
   id: string;
   /** Short number people use when they reply by text. */
   code: number;
-  plan: { id: string; title: string };
+  /** `ask` is the request in the words of whoever asked, when there were any. */
+  plan: { id: string; title: string; ask?: string };
   workflowId: string | null;
   title: string;
   details: string;
@@ -94,6 +97,10 @@ export interface Task {
   doneAt: string | null;
   doneBy: string | null;
   reminded: boolean;
+  /** When the person doing it said they would get there. */
+  eta?: string | null;
+  /** When they said they got there. */
+  arrivedAt?: string | null;
 }
 
 export interface Workflow {
@@ -123,7 +130,7 @@ export interface SpaceInfo {
   autoplaySince: string | null;
 }
 
-export type EventType = 'info' | 'ask' | 'yes' | 'no' | 'done' | 'problem' | 'join' | 'request' | 'workflow';
+export type EventType = 'info' | 'ask' | 'yes' | 'no' | 'here' | 'done' | 'problem' | 'join' | 'request' | 'workflow';
 
 export interface SpaceEvent {
   id: number;
@@ -172,7 +179,7 @@ export interface SpaceView extends Omit<SpaceInfo, 'ownerId' | 'autoplaySince'> 
   tasks: TaskView[];
   workflows: Workflow[];
   events: SpaceEvent[];
-  /** Only the owner of a practice space sees everyone's messages. */
+  /** The owner sees everyone's calls and texts. Everyone else sees their own. */
   messages: Message[];
 }
 

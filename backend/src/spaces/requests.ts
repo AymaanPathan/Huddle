@@ -43,7 +43,7 @@ export class Requests {
     if (plan.steps.length === 0) return { planId: null, workflow: null, notSupported: notSupported.length > 0 ? notSupported : [text] };
     if (plan.repeat || asWorkflow) return { planId: null, workflow: plan, notSupported };
     this.hub.log(space, 'request', `${by.name} asked: ${text}`, null, by.id);
-    return { planId: this.hub.addPlan(space, plan, by, { start: space.info.autopilot }), workflow: null, notSupported };
+    return { planId: this.hub.addPlan(space, plan, by, { start: space.info.autopilot, ask: text }), workflow: null, notSupported };
   }
 
   /** The same, from a text message. What happened is texted back. */

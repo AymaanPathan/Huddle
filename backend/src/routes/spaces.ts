@@ -30,6 +30,7 @@ const DetailsSchema = z.object({
     .nullable(),
   timeZone: Zone,
   allowCalls: z.boolean(),
+  minutesAway: z.number().int().min(0).max(1440).nullable().optional(),
 });
 const PatchSchema = DetailsSchema.partial();
 const Words = z.string().trim().min(1, 'Write what needs to happen.').max(2000, 'That is too long. Try fewer sentences.');
@@ -223,8 +224,10 @@ export function createSpacesRouter(hub: SpaceHub, requests: Requests, accounts: 
   one.post('/tasks/:task/answer', (req: Request<Params>, res) => {
     run(res, () => {
       const { space, me } = here(res);
-      const { answer, as } = z.object({ answer: z.enum(['yes', 'no', 'silence']), as: z.string() }).parse(req.body);
-      hub.answer(space, taskOf(space, req), actor(space, me, as), answer);
+      const { answer, as, minutes } = z
+        .object({ answer: z.enum(['yes', 'no', 'silence']), as: z.string(), minutes: z.number().int().min(0).max(1440).default(0) })
+        .parse(req.body);
+      hub.answer(space, taskOf(space, req), actor(space, me, as), answer, '', minutes);
     });
   });
   one.post('/tasks/:task/done', (req: Request<Params>, res) => {
@@ -235,6 +238,14 @@ export function createSpacesRouter(hub: SpaceHub, requests: Requests, accounts: 
       const by = actor(space, me, as);
       if (!mayFinish(space, task, by)) throw new SpaceError('Only the person doing this, or who asked for it, can mark it as done.');
       hub.finish(space, task, by);
+    });
+  });
+  one.post('/tasks/:task/here', (req: Request<Params>, res) => {
+    run(res, () => {
+      const { space, me } = here(res);
+      const task = taskOf(space, req);
+      const { as } = z.object({ as: z.string() }).parse(req.body);
+      hub.arrived(space, task, actor(space, me, as));
     });
   });
   one.post('/tasks/:task/ask', (req: Request<Params>, res) => {

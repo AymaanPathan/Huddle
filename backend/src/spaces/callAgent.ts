@@ -37,7 +37,18 @@ const TOOLS = {
       task: TaskNumber,
       answer: z.enum(['yes', 'no']),
       note: z.string().max(200).default('').describe('A condition or detail they added, like "only after 6 PM". "" if none.'),
+      minutes: z
+        .number()
+        .int()
+        .min(0)
+        .max(24 * 60)
+        .default(0)
+        .describe('If they said when they will get there, in minutes from now, e.g. 10 for "ten minutes". 0 if they did not say.'),
     }),
+  },
+  arrived: {
+    about: 'Save that the caller has got to where they are helping, for a task they are doing. "I\'m here" or "I just got to Dad\'s".',
+    input: z.object({ task: TaskNumber }),
   },
   finish_task: { about: 'Save that the work of an open task has already happened. Only when they clearly say so.', input: z.object({ task: TaskNumber }) },
   ask_someone: {
@@ -346,7 +357,7 @@ export class SpaceCallAgent {
       case 'start_plan':
         return this.startPlan();
       case 'answer_task': {
-        const { task: code, answer, note } = TOOLS.answer_task.input.parse(input);
+        const { task: code, answer, note, minutes } = TOOLS.answer_task.input.parse(input);
         const task = this.task(code);
         if (answer === 'yes' && !turn.wasChecked && ALREADY.test(turn.text)) {
           turn.wasChecked = true;
@@ -360,10 +371,15 @@ export class SpaceCallAgent {
           if (!wasAsked) return 'They were not asked to do this, so there is nothing to save.';
           hub.answer(space, task, member, 'no');
           return { content: `Saved. ${taskLine(hub, space, task)}`, say: "No problem, thanks for telling me. I'll sort it out." };
-        } else if (wasAsked) hub.answer(space, task, member, 'yes', note);
-        else hub.volunteer(space, task, member, note);
+        } else if (wasAsked) hub.answer(space, task, member, 'yes', note, minutes);
+        else hub.volunteer(space, task, member, note, minutes);
         const asker = task.requestedBy === member.id ? '' : ` I'll let ${hub.asker(space, task)} know.`;
         return { content: `Saved. ${taskLine(hub, space, task)}`, say: `Great, thank you!${asker} Anything else?` };
+      }
+      case 'arrived': {
+        const task = this.task(TOOLS.arrived.input.parse(input).task);
+        hub.arrived(space, task, member);
+        return { content: `Saved. ${taskLine(hub, space, task)}`, say: `Thank you! I'll tell ${hub.asker(space, task)} you're there.` };
       }
       case 'finish_task': {
         const task = this.task(TOOLS.finish_task.input.parse(input).task);
@@ -426,7 +442,7 @@ export class SpaceCallAgent {
     const { hub } = this.options;
     const { space, member } = this.here();
     if (!this.plan) throw new SpaceError('there is no plan waiting. If it already started, look at the list of tasks.');
-    const { plan, heardIn } = this.plan;
+    const { plan, heardIn, request } = this.plan;
     if (heardIn === this.turns) return { content: 'NOT started: they have to answer first.', say: '' };
     if (heardIn === null) {
       this.plan.heardIn = this.turns;
@@ -438,7 +454,7 @@ export class SpaceCallAgent {
       return { content: `Saved as the workflow "${plan.title}". Huddle starts it by itself each time.`, say: "Done. I'll start it by myself each time." };
     }
     hub.log(space, 'request', `${member.name} asked by phone: ${plan.title}`, null, member.id);
-    const id = hub.addPlan(space, plan, member, { start: true });
+    const id = hub.addPlan(space, plan, member, { start: true, ask: request.split('\n')[0] ?? '' });
     this.plan = null;
     const started = [...space.tasks.values()].filter((t) => t.plan.id === id);
     return { content: `Started.\n${started.map((t) => taskLine(hub, space, t)).join('\n')}`, say: sayStarted(hub, space, member, started) };

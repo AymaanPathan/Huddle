@@ -219,7 +219,8 @@ function prompt(space: Space, people: Member[], by: Member, now: Date): string {
       ? `can help ${m.hours.days.map((d) => DAY_NAMES[d]?.slice(0, 3)).join(', ')} ${m.hours.from} to ${m.hours.to} (${m.timeZone})`
       : 'can help any time';
     const free = m.status === 'invited' ? 'has not joined yet' : isFree(m.hours, m.timeZone, now) ? 'free now' : 'not free now';
-    return `- id "p${String(i + 1)}": ${m.name}${m.relation ? `, ${m.relation}` : ''}; good at: ${m.skills.join(', ') || 'not said'}; ${hours}; ${free}`;
+    const away = m.minutesAway ? `; lives about ${String(m.minutesAway)} min away` : '';
+    return `- id "p${String(i + 1)}": ${m.name}${m.relation ? `, ${m.relation}` : ''}; good at: ${m.skills.join(', ') || 'not said'}; ${hours}; ${free}${away}`;
   });
   return `You turn one request into a plan for Huddle. Huddle asks people by text or phone, waits for yes or no, and tracks what is done. It cannot buy, pay, book or call anyone outside this list. It can only ask these people to do things.
 
@@ -233,7 +234,7 @@ dueInDays for each day: ${DAY_NAMES.map((_, i) => `${DAY_NAMES[(here.day + i) % 
 Rules:
 - Call ${TOOL.name} once. Use as few steps as possible: one step is one job for one person. Do not add steps nobody asked for, such as "confirm" or "let everyone know".
 - If the request names people, ask exactly them, in that order. "Bob, or Jack if he can't" is people [Bob, Jack] in one step, not two steps.
-- If it names nobody, choose people whose skills and hours fit, best first, and up to two others as backup. Prefer people who are free when it is needed.
+- If it names nobody, choose people whose skills and hours fit, best first, and up to two others as backup. Prefer people who are free when it is needed. If it is urgent, like a fall, someone hurt or locked out, put whoever is free now and lives closest first.
 - If nobody has the skill, still choose people who could reasonably do it, such as anyone able to run an errand or do simple chores. Return no steps only when it can't be a favour at all.
 - Never ask the person the help is for, or ${by.name}, unless the request says they will do it.
 - Use "after" only when a step really cannot start before another is done.

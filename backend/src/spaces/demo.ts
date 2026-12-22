@@ -6,11 +6,11 @@ import type { Member, PlanStep } from './types.js';
 // Nothing is ever sent.
 
 const PEOPLE = [
-  { name: 'Dad', relation: 'Father, lives alone', skills: ['cooking', 'gardening'], allowCalls: true },
-  { name: 'Jack', relation: 'Brother', skills: ['driving', 'computers'], allowCalls: false },
-  { name: 'Daniel', relation: 'Friend', skills: ['repairs', 'driving'], allowCalls: false },
-  { name: 'Bob', relation: 'Uncle', skills: ['driving', 'shopping'], allowCalls: true },
-  { name: 'Rosa', relation: 'Neighbour', skills: ['shopping', 'pets', 'has a spare key'], allowCalls: false },
+  { name: 'Dad', relation: 'Father, lives alone', skills: ['cooking', 'gardening'], allowCalls: true, minutesAway: 0 },
+  { name: 'Jack', relation: 'Brother', skills: ['driving', 'computers'], allowCalls: false, minutesAway: 25 },
+  { name: 'Daniel', relation: 'Friend', skills: ['repairs', 'driving'], allowCalls: false, minutesAway: 12 },
+  { name: 'Bob', relation: 'Uncle', skills: ['driving', 'shopping'], allowCalls: true, minutesAway: 15 },
+  { name: 'Rosa', relation: 'Neighbour', skills: ['shopping', 'pets', 'has a spare key'], allowCalls: true, minutesAway: 2 },
 ] as const;
 
 type Name = (typeof PEOPLE)[number]['name'];

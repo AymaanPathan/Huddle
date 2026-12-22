@@ -61,6 +61,8 @@ const DECIDE = `Choose the action for what they just said:
 - plan_request: they need something that is not in the list of open tasks, like "I need someone to" or "can somebody". Choose it right away with all they said, even if details are missing. Don't ask who should do it, Huddle finds people. Also when they change a plan that has not started: send the whole new request, with everything that stays the same.
 - start_plan: they said yes to the plan you read out.
 - answer_task: they say if they will do an open task. "I can do that" or "I'll take it" is an offer to do it, so it is answer_task and never plan_request.
+- arrived: they say they have got there for a task they are doing, like "I'm at Dad's now".
+- answer_task with minutes: when they say yes and say how soon they will get there, put it in minutes.
 - finish_task: they clearly say the work itself has happened, like "I've finished" or "I dropped him off". "Great", "perfect", "thanks" or "that's all" never mean that, and someone saying yes to a task doesn't either.
 - ask_someone: they want someone else for a task in the list.
 - cancel_task: they clearly say that one task they name isn't needed any more. Never for "everything".
@@ -132,7 +134,9 @@ export function taskLine(hub: SpaceHub, space: Space, task: Task): string {
     draft: `waiting for ${hub.owner(space).name} to approve it`,
     waiting: `nobody is asked yet: ${task.problem ?? 'waiting'}`,
     asking: `asked ${nameOf(pendingTry(task)?.member)}, who has not answered yet`,
-    accepted: `${nameOf(task.holder)} said yes and is doing it`,
+    accepted: task.arrivedAt
+      ? `${nameOf(task.holder)} said yes and is there now`
+      : `${nameOf(task.holder)} said yes and is doing it${task.eta ? `, there by about ${hub.spokenClock(space, new Date(task.eta))}` : ''}`,
     stuck: `nobody has it: ${task.problem ?? 'nobody could'}`,
     done: `done by ${nameOf(task.doneBy)}${task.doneAt ? `, ${hub.spokenClock(space, new Date(task.doneAt))}` : ''}`,
     cancelled: 'dropped',

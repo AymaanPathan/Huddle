@@ -316,9 +316,10 @@ test('the demo shows every state, and plays itself', () => {
   const jack = [...demo.members.values()].find((m) => m.name === 'Jack');
   assert.ok(jack);
   const task = first(tasksOf(demo, hub.addPlan(demo, { title: 'New', steps: [step('New', [jack])] }, null, { start: true })));
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 60; i++) {
     clock.now = new Date(clock.now.getTime() + 1000);
     hub.tick();
+    if (task.status === 'accepted' && task.arrivedAt) assert.ok(task.eta, 'they said when they would get there');
   }
   assert.ok(task.status === 'done' || task.status === 'stuck');
   assert.throws(() => { hub.setLive(demo, true); }, /practice mode/);
@@ -430,7 +431,7 @@ test('create a space, invite, join by link, plan, approve, answer and finish', a
   assert.equal((await http(bob, 'POST', `${at}/tasks/${task.id}/answer`, { answer: 'yes', as: view.me })).status, 200);
   assert.equal((await http(bob, 'POST', `${at}/tasks/${task.id}/done`, { as: view.me })).status, 200);
   assert.equal((await read(sam)).tasks[0]?.status, 'done');
-  assert.deepEqual([view.members.every((m) => m.inviteToken === null), view.messages], [true, []], 'helpers see no links or messages');
+  assert.deepEqual([view.members.every((m) => m.inviteToken === null), view.messages.every((m) => m.memberId === view.me)], [true, true], 'helpers see no links, and only their own messages');
   assert.equal((await http(bob, 'PATCH', at, { name: 'Mine' })).status, 403);
 
   answers = [];
@@ -512,4 +513,27 @@ test('the page gets a change without asking again', async () => {
   await http(guest, 'PATCH', `/spaces/${id}`, { autopilot: true });
   await until(/"autopilot":true/);
   abort.abort();
+});
+
+test('a helper says when they will get there, texts HERE, and the owner hears when nobody can help', () => {
+  const { hub, space, sent, add, owner } = setup({ live: true });
+  const dad = add('Dad');
+  const bob = add('Bob');
+  const jack = add('Jack');
+  const id = hub.addPlan(space, { title: 'Dad fell', steps: [step('Help Dad up', [bob])] }, dad, { start: true, ask: 'I fell in the kitchen' });
+  const task = first(tasksOf(space, id));
+  assert.equal(task.plan.ask, 'I fell in the kitchen', 'the request keeps their own words');
+  hub.answer(space, task, bob, 'yes', '', 10);
+  assert.equal(task.eta, new Date(NOON.getTime() + 10 * 60_000).toISOString());
+  assert.match(sent.at(-1)?.body ?? '', /there in about 10 minutes/, 'Dad hears when Bob will be there');
+
+  hub.incoming(numbers.Bob, 'here');
+  assert.ok(task.arrivedAt, 'HERE by text says he got there');
+  assert.equal(sent.at(-1)?.body, 'Bob is there now.');
+  assert.throws(() => { hub.arrived(space, task, jack); }, /Only the person doing this/);
+
+  const other = first(tasksOf(space, hub.addPlan(space, { title: 'Lift', steps: [step('Drive Dad', [jack])] }, dad, { start: true })));
+  hub.answer(space, other, jack, 'no');
+  assert.equal(other.status, 'stuck');
+  assert.ok(sent.some((t) => t.to === owner.phone && t.body.includes('Nobody could do "Drive Dad" for Dad')), 'the owner is told');
 });
