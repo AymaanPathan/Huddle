@@ -1,5 +1,5 @@
-import { ArrowUp, Boxes, ChevronsUpDown, ListPlus, LogOut, Phone, Plus, Settings, Users, Workflow, X } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { ArrowUp, ChevronsUpDown, ListPlus, ListTodo, LogOut, Mic, Plus, Settings, Workflow, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import type { Me } from '../lib/api';
@@ -17,15 +17,11 @@ import { Tasks } from './Tasks';
 import { Workflows } from './Workflows';
 import type { Drafts, Editing } from './Workflows';
 import './spaces.css';
+import './hud.css';
 
 // 3D is big, so it comes after the tasks are already on the screen.
 const World = lazy(() => import('./World'));
 
-const TABS: [SpaceTab, string, LucideIcon][] = [
-  ['world', 'World', Boxes],
-  ['people', 'People', Users],
-  ['workflows', 'Workflows', Workflow],
-];
 
 interface SpacePageProps {
   id: string;
@@ -42,6 +38,7 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const [calling, setCalling] = useState(false);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
+  const [panel, setPanel] = useState(false);
 
   if (gone) {
     return (
@@ -58,7 +55,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
 
   const onlyMe = view.members.length < 2;
   const { drafts: plans, mine } = sortTasks(view);
-  const counts: Record<SpaceTab, number> = { world: plans.length + mine.length, people: view.members.length, workflows: view.workflows.length };
+  const waiting = plans.length + mine.length;
+  const open = view.tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
   const add =
     view.isOwner && !view.demo
       ? () => {
@@ -66,123 +64,172 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         }
       : null;
 
+  const openTab = (next: SpaceTab) => {
+    go({ page: 'space', id, tab: next });
+  };
+
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <a className="brand" href={href({ page: 'spaces' })} title="All spaces">
-          <span className="brand-mark" aria-hidden="true" />
-          <span>huddle</span>
-        </a>
-        <a className="space-switch" href={href({ page: 'spaces' })} title="Switch to another space">
-          <span>
+    <div className={`hud on-${tab} ${panel ? 'panel-open' : ''}`}>
+      <Suspense fallback={<div className="street-stage street-wait" />}>
+        <World
+          view={view}
+          chosen={person}
+          onPerson={setPerson}
+          onHuddle={() => {
+            setCalling(true);
+          }}
+        />
+      </Suspense>
+
+      <header className="hud-top">
+        <div className="hud-title">
+          <a className="hud-space" href={href({ page: 'spaces' })} title="Your other spaces">
+            <span className="hud-mark" aria-hidden="true" />
             <strong>{view.name}</strong>
-            <small className={view.live ? 'live' : ''}>{view.live ? 'Live' : view.demo ? 'Demo, nothing is sent' : 'Practice, nothing is sent'}</small>
-          </span>
-          <ChevronsUpDown size={14} />
-        </a>
-        <nav aria-label="Parts of this space">
-          {TABS.map(([key, label, Icon]) => (
-            <a key={key} href={href({ page: 'space', id, tab: key })} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined}>
-              <Icon size={16} /> {label}
-              {counts[key] > 0 && (
-                <b className={key === 'world' ? 'hot' : ''} title={key === 'world' ? 'Waiting for you' : undefined}>
-                  {counts[key]}
-                </b>
-              )}
-            </a>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          {!connected && <p className="offline">Reconnecting…</p>}
+            <ChevronsUpDown size={14} />
+          </a>
+          <p className="hud-sub">
+            <i className={view.live ? 'live' : ''} />
+            {view.live ? 'Live' : view.demo ? 'Demo' : 'Practice'} · {view.members.length} {view.members.length === 1 ? 'person' : 'people'}
+            {open > 0 && ` · ${open} under way`}
+            {!connected && ' · reconnecting…'}
+          </p>
+          <button
+            type="button"
+            className={`hud-tasks ${waiting > 0 ? 'hot' : ''} ${panel ? 'on' : ''}`}
+            aria-expanded={panel}
+            onClick={() => {
+              setPanel(!panel);
+            }}
+          >
+            <ListTodo size={15} />
+            {waiting > 0 ? `${waiting} ${waiting === 1 ? 'thing needs' : 'things need'} you` : open > 0 ? 'What’s happening' : 'Tasks'}
+          </button>
+        </div>
+
+        <nav className="hud-nav" aria-label="Parts of this space">
+          <a className="hud-faces" href={href({ page: 'space', id, tab: tab === 'people' ? 'world' : 'people' })} title="People" aria-label="People">
+            {view.members.slice(0, 5).map((m) => (
+              <Avatar key={m.id} name={m.name} size={30} />
+            ))}
+            {view.members.length > 5 && <b>+{view.members.length - 5}</b>}
+          </a>
+          <a className={`hud-icon ${tab === 'workflows' ? 'on' : ''}`} href={href({ page: 'space', id, tab: tab === 'workflows' ? 'world' : 'workflows' })} title="Workflows" aria-label="Workflows">
+            <Workflow size={17} />
+          </a>
           {view.isOwner && (
             <button
               type="button"
-              className="side-link"
+              className="hud-icon"
+              aria-label="Settings"
+              title="Settings"
               onClick={() => {
                 setSettings(true);
               }}
             >
-              <Settings size={16} /> <span>Settings</span>
+              <Settings size={17} />
             </button>
           )}
           {me.guest ? (
-            <button type="button" className="btn btn-ghost side-account" onClick={onLogOut}>
-              Create an account
+            <button type="button" className="hud-pill" onClick={onLogOut}>
+              <span className="wide-only">Create an account</span>
+              <span className="narrow-only">Sign up</span>
             </button>
           ) : (
-            <div className="side-me">
-              <Avatar name={me.name} size={26} />
-              <span title={me.email}>{me.name}</span>
-              <button type="button" className="icon-button small quiet" aria-label="Log out" title="Log out" onClick={onLogOut}>
-                <LogOut size={15} />
+            <button type="button" className="hud-icon" title={`${me.name}: log out`} aria-label="Log out" onClick={onLogOut}>
+              <LogOut size={16} />
+            </button>
+          )}
+        </nav>
+      </header>
+
+      <AnimatePresence>
+        {panel && (
+          <motion.section
+            className="hud-panel"
+            aria-label="Tasks"
+            initial={{ opacity: 0, x: -24 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -24 }}
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="hud-panel-head">
+              <strong>{waiting > 0 ? 'Needs you' : 'What’s happening'}</strong>
+              <button
+                type="button"
+                className="hud-icon small"
+                aria-label="Close"
+                onClick={() => {
+                  setPanel(false);
+                }}
+              >
+                <X size={16} />
               </button>
             </div>
-          )}
-        </div>
-      </aside>
-
-      <main className={`space-main on-${tab}`}>
-        {tab === 'world' && (
-          <div className="space-world">
-            <div className="world-stage">
-              <Suspense fallback={<Loading label="Building the world" />}>
-                <World view={view} chosen={person} onPerson={setPerson} onAdd={add} />
-              </Suspense>
-              {!onlyMe && <Numbers view={view} />}
-              <ul className="legend">
-                <li className="finished">Finished task</li>
-                <li className="doing">Said yes</li>
-                <li className="asking">Waiting for an answer</li>
-                <li className="late">Late</li>
-              </ul>
-            </div>
-            <section className="space-side" aria-label="Tasks">
-              <div className="space-scroll">
-                {onlyMe ? (
-                  <div className="first-steps">
-                    <h2>Your world is ready. Now add people.</h2>
-                    <p>Everyone you add gets a plot and an invitation. When they join, their building goes up, and it grows with every task they finish.</p>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        setAdding(true);
-                      }}
-                    >
+            <div className="hud-scroll">
+              {onlyMe ? (
+                <div className="first-steps">
+                  <h2>Your village is ready. Now invite your people.</h2>
+                  <p>Everyone you add gets a cottage around the green. When Huddle asks them for help, you’ll see their phone ring, and see them walk over when they say yes.</p>
+                  {add && (
+                    <button type="button" className="btn btn-primary" onClick={add}>
                       <Plus size={15} /> Add your first person
                     </button>
-                  </div>
-                ) : (
-                  <Tasks view={view} actions={actions} onPerson={setPerson} />
-                )}
-                <History view={view} />
-              </div>
-              <AskBar
+                  )}
+                </div>
+              ) : (
+                <Tasks view={view} actions={actions} onPerson={setPerson} />
+              )}
+              <History view={view} />
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      <div className="hud-ask">
+        <AskBar
+          view={view}
+          actions={actions}
+          onCall={() => {
+            setCalling(true);
+          }}
+          onWorkflow={(next) => {
+            setDrafts((d) => ({ ...d, new: next }));
+            openTab('workflows');
+          }}
+        />
+      </div>
+
+      {tab !== 'world' && (
+        <div className="hud-overlay" role="dialog" aria-label={tab === 'people' ? 'People' : 'Workflows'}>
+          <div className="hud-overlay-head">
+            <button
+              type="button"
+              className="hud-icon"
+              aria-label="Back to the village"
+              title="Back to the village"
+              onClick={() => {
+                openTab('world');
+              }}
+            >
+              <X size={17} />
+            </button>
+          </div>
+          <div className={`hud-overlay-body on-${tab}`}>
+            {tab === 'people' && <People view={view} onPerson={setPerson} onAdd={add} />}
+            {tab === 'workflows' && (
+              <Workflows
                 view={view}
                 actions={actions}
-                onCall={() => {
-                  setCalling(true);
-                }}
-                onWorkflow={(next) => {
-                  setDrafts((d) => ({ ...d, new: next }));
-                  go({ page: 'space', id, tab: 'workflows' });
+                drafts={drafts}
+                onDraft={(key, draft) => {
+                  setDrafts((d) => ({ ...d, [key]: draft ?? undefined }));
                 }}
               />
-            </section>
+            )}
           </div>
-        )}
-        {tab === 'people' && <People view={view} onPerson={setPerson} onAdd={add} />}
-        {tab === 'workflows' && (
-          <Workflows
-            view={view}
-            actions={actions}
-            drafts={drafts}
-            onDraft={(key, draft) => {
-              setDrafts((d) => ({ ...d, [key]: draft ?? undefined }));
-            }}
-          />
-        )}
-      </main>
+        </div>
+      )}
 
       {calling && (
         <CallPanel
@@ -221,29 +268,6 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         <SpaceSettings view={view} actions={actions} />
       </Sheet>
     </div>
-  );
-}
-
-/** The state of everything, readable in one look. */
-function Numbers({ view }: { view: SpaceView }) {
-  const { drafts, mine, moving, later } = sortTasks(view);
-  const asking = moving.filter((t) => t.status === 'asking').length;
-  const numbers: [number, string, string][] = [
-    [drafts.length + mine.length, drafts.length + mine.length === 1 ? 'needs you' : 'need you', 'needs'],
-    [asking, 'waiting for an answer', 'asking'],
-    [moving.length - asking, 'under way', 'doing'],
-    [later.length, 'up next', ''],
-    [view.members.reduce((sum, m) => sum + m.helped, 0), 'done in 30 days', ''],
-  ];
-  return (
-    <dl className="numbers">
-      {numbers.map(([count, label, tone]) => (
-        <div key={label} className={count > 0 ? tone : ''}>
-          <dt>{label}</dt>
-          <dd>{count}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -310,52 +334,39 @@ function AskBar({ view, actions, onCall, onWorkflow }: AskBarProps) {
           </button>
         </div>
       )}
-      <textarea
-        rows={2}
-        value={text}
-        disabled={busy}
-        aria-label="What needs to happen?"
-        placeholder={`What needs to happen? For example: ${EXAMPLES[view.tasks.length % 2] ?? ''}`}
-        onChange={(e) => {
-          setText(e.target.value);
-          setError(null);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) submit(e);
-        }}
-      />
-      <div className="ask-row">
-        {view.isOwner && (
-          <label className="auto" title="Huddle starts right away, and looks for someone else when people say no">
-            <Toggle
-              on={view.autopilot}
-              label="Autonomous mode"
-              onChange={(on) => {
-                run(() => actions.change({ autopilot: on }));
-              }}
-            />
-            <span>
-              Autonomous
-              <small>{view.autopilot ? 'Asks right away' : 'Asks you first'}</small>
-            </span>
-          </label>
-        )}
+      <div className="ask-line">
+        <textarea
+          rows={1}
+          value={text}
+          disabled={busy}
+          aria-label="What needs to happen?"
+          placeholder={busy ? 'Huddle is thinking…' : `Ask Huddle… ${EXAMPLES[view.tasks.length % 2] ?? ''}`}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+            e.target.style.height = 'auto';
+            e.target.style.height = `${String(Math.min(e.target.scrollHeight, 140))}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) submit(e);
+          }}
+        />
         <button
           type="button"
-          className="icon-button small push-right"
+          className="ask-icon"
           aria-label="Add a task by hand"
           title="Add a task by hand"
           onClick={() => {
             setByHand(true);
           }}
         >
-          <ListPlus size={15} />
+          <ListPlus size={17} />
         </button>
-        <button type="button" className="btn btn-ghost btn-small" title="Say it instead of typing" onClick={onCall}>
-          <Phone size={14} /> Call
+        <button type="button" className="ask-icon ask-talk" title="Talk to Huddle" aria-label="Talk to Huddle" onClick={onCall}>
+          <Mic size={17} />
         </button>
-        <button type="submit" className="btn btn-primary btn-small" disabled={busy || !text.trim()}>
-          {busy ? 'Planning…' : 'Ask'} <ArrowUp size={14} />
+        <button type="submit" className="ask-send" disabled={busy || !text.trim()} aria-label="Ask Huddle" title="Ask Huddle">
+          <ArrowUp size={17} />
         </button>
       </div>
     </form>
