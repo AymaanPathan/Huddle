@@ -3,8 +3,9 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import * as THREE from 'three';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { PEOPLE } from './story.ts';
-import type { Glow, Move, PersonId, Story } from './story.ts';
+import type { Glow, Move, Person, PersonId, Story } from './story.ts';
 import { groundAt } from './town.ts';
 
 // One person: a real body with motion-captured moves, a face that blinks and
@@ -30,11 +31,56 @@ const GLOW: Record<Exclude<Glow, null>, THREE.Color> = {
 type Morphs = THREE.SkinnedMesh & { morphTargetInfluences: number[]; morphTargetDictionary: Record<string, number> };
 
 /** Lets the camera and labels find people. */
-export const positions = new Map<PersonId, THREE.Vector3>();
+export const positions = new Map<string, THREE.Vector3>();
 
+/** The models in public/world, and the body their moves are made for. */
+export const MODELS = { huddle: 'f', dad: 'm', mia: 'f', marcus: 'm', kenji: 'm', pharmacist: 'f' } as const;
+export type Model = keyof typeof MODELS;
+
+/** One person in the simulated story. */
 export function Actor({ id, story, children }: { id: PersonId; story: Story; children?: ReactNode }) {
-  const { body } = PEOPLE[id];
-  const { scene } = useGLTF(`/world/${id}.glb`);
+  return (
+    <Body
+      id={id}
+      model={id}
+      home={PEOPLE[id].home}
+      indoors={id === 'pharmacist'}
+      person={() => story.people[id]}
+      glow={() => story.view.glow[id] ?? null}
+      pace={() => (story.paused ? 0 : story.speed)}
+      onArrived={() => {
+        story.arrived(id);
+      }}
+    >
+      {children}
+    </Body>
+  );
+}
+
+interface BodyProps {
+  /** Unique in the scene: the camera finds people by it. */
+  id: string;
+  model: Model;
+  home: readonly [number, number];
+  indoors?: boolean;
+  /** Read on every frame, so it can be changed in place. */
+  person: () => Person;
+  glow: () => Glow;
+  /** 0 pauses, 2 is double speed. */
+  pace: () => number;
+  onArrived: () => void;
+  onClick?: () => void;
+  /** Height of the ground under someone's feet. */
+  ground?: (x: number, z: number) => number;
+  children?: ReactNode;
+}
+
+/** Any person: whoever drives `person` decides where they go and what they do. */
+export function Body({ id, model, home, indoors = false, person: personOf, glow: glowOf, pace: paceOf, onArrived, onClick, ground = groundAt, children }: BodyProps) {
+  const body = MODELS[model];
+  const { scene: original } = useGLTF(`/world/${model}.glb`);
+  // The same model can stand in the street more than once.
+  const scene = useMemo(() => clone(original), [original]);
   const moves = useGLTF('/world/moves.glb');
   const root = useRef<THREE.Group>(null);
   const label = useRef<THREE.Group>(null);
@@ -48,9 +94,10 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      const { material } = mesh;
+      const material = mesh.material.clone();
+      mesh.material = material;
       // Under the shop's roof there is far less sky.
-      material.envMapIntensity = id === 'pharmacist' ? 0.5 : 0.8;
+      material.envMapIntensity = indoors ? 0.5 : 0.8;
       if (material.alphaTest > 0) material.alphaToCoverage = true;
       if (material.map) material.map.anisotropy = 4;
       material.onBeforeCompile = (shader) => {
@@ -66,7 +113,7 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
     const hand = scene.getObjectByName('Bip01_R_Hand');
     const head = scene.getObjectByName('Bip01_Head');
     return { faces, rim, hip: hip?.position.y ?? 90, hand, head };
-  }, [scene, id]);
+  }, [scene, indoors]);
 
   // Borrowed moves are fitted to this person's height, so the feet touch the ground.
   const { actions, mixer } = useMemo(() => {
@@ -98,10 +145,10 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
   useFrame((_, raw) => {
     const group = root.current;
     if (!group) return;
-    const person = story.people[id];
+    const person = personOf();
     const s = live.current;
     const delta = Math.min(raw, 0.1);
-    const step = story.paused ? 0 : delta * story.speed;
+    const step = delta * paceOf();
     s.time += step;
 
     // Walking along the path
@@ -110,7 +157,7 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
       s.gone = 0;
       s.curve = person.path ? new THREE.CatmullRomCurve3(person.path.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal') : null;
       s.total = s.curve?.getLength() ?? 0;
-      if (!s.curve) group.position.set(person.at[0], groundAt(...person.at), person.at[1]);
+      if (!s.curve) group.position.set(person.at[0], ground(...person.at), person.at[1]);
     }
     let facing = person.facing;
     if (s.curve && person.path) {
@@ -129,13 +176,13 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
       if (t >= 1) {
         s.curve = null;
         s.pace = 0;
-        story.arrived(id);
+        onArrived();
       }
     } else {
       group.position.x = THREE.MathUtils.damp(group.position.x, person.at[0], 5, delta);
       group.position.z = THREE.MathUtils.damp(group.position.z, person.at[1], 5, delta);
     }
-    group.position.y = THREE.MathUtils.damp(group.position.y, groundAt(group.position.x, group.position.z), 14, delta);
+    group.position.y = THREE.MathUtils.damp(group.position.y, ground(group.position.x, group.position.z), 14, delta);
     const turn = Math.atan2(Math.sin(facing - group.rotation.y), Math.cos(facing - group.rotation.y));
     group.rotation.y += turn * Math.min(1, step * 6);
     positions.set(id, (positions.get(id) ?? new THREE.Vector3()).copy(group.position));
@@ -174,7 +221,7 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
       set('aa', beat * 0.5 * (0.5 + 0.5 * Math.sin(s.time * 4.1)));
       set('oh', beat * 0.6 * (0.5 + 0.5 * Math.sin(s.time * 5.3 + 2)));
       set('ee', s.mouth * 0.25 * (0.5 + 0.5 * Math.sin(s.time * 6.7 + 4)));
-      set('smile', id === 'huddle' ? 0.28 : 0.16);
+      set('smile', model === 'huddle' ? 0.28 : 0.16);
       set('brow', s.mouth * 0.3 * (0.5 + 0.5 * Math.sin(s.time * 1.3)));
     }
 
@@ -182,7 +229,7 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
     props.bag.visible = person.holding === 'bag';
 
     // The soft light on someone Huddle is talking to
-    const glow = story.view.glow[id] ?? null;
+    const glow = glowOf();
     const pulse = glow === 'ringing' ? 0.55 + 0.45 * Math.sin(s.time * 7) : glow === 'call' ? 0.5 : 0.4;
     const { value } = parts.rim;
     const target = glow ? GLOW[glow] : null;
@@ -198,12 +245,24 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
     }
   });
 
-  const start = PEOPLE[id].home;
+  const start = home;
   return (
     <>
-      <group ref={root} position={[start[0], groundAt(...start), start[1]]}>
+      <group
+        ref={root}
+        position={[start[0], ground(...start), start[1]]}
+        onClick={
+          onClick &&
+          ((e) => {
+            e.stopPropagation();
+            onClick();
+          })
+        }
+        onPointerOver={onClick && (() => (document.body.style.cursor = 'pointer'))}
+        onPointerOut={onClick && (() => (document.body.style.cursor = ''))}
+      >
         <primitive object={scene} />
-        <GroundGlow id={id} story={story} />
+        <GroundGlow glowOf={glowOf} />
       </group>
       <group ref={label} position={[start[0], 2, start[1]]}>
         {children}
@@ -213,11 +272,11 @@ export function Actor({ id, story, children }: { id: PersonId; story: Story; chi
 }
 
 /** A quiet ring of light at someone's feet while their phone rings. */
-function GroundGlow({ id, story }: { id: PersonId; story: Story }) {
+function GroundGlow({ glowOf }: { glowOf: () => Glow }) {
   const mesh = useRef<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>(null);
   const uniforms = useMemo(() => ({ color: { value: new THREE.Color() }, strength: { value: 0 }, time: { value: 0 }, ringing: { value: 0 } }), []);
   useFrame((_, delta) => {
-    const glow = story.view.glow[id] ?? null;
+    const glow = glowOf();
     uniforms.time.value += delta;
     if (glow) uniforms.color.value.lerp(GLOW[glow], Math.min(1, delta * 8));
     uniforms.strength.value = THREE.MathUtils.damp(uniforms.strength.value, glow ? 1 : 0, 5, delta);
@@ -268,4 +327,4 @@ function makeProps(): { phone: THREE.Object3D; bag: THREE.Object3D } {
 }
 
 useGLTF.preload('/world/moves.glb');
-for (const id of Object.keys(PEOPLE)) useGLTF.preload(`/world/${id}.glb`);
+for (const model of Object.keys(MODELS)) useGLTF.preload(`/world/${model}.glb`);
