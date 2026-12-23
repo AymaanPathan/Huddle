@@ -1,25 +1,26 @@
-import { ChevronsUpDown, ListTodo, LogOut, Phone, PhoneCall, Plus, Settings, Workflow, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { ChevronsUpDown, LogOut, Phone, PhoneCall, Settings } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Live } from './Live';
 import { focusOf, situations, stateOf } from './situation';
 import type { PersonState } from './situation';
-import type { HuddleState } from './Stage';
+import { HUDDLE } from './huddle';
+import type { HuddleState } from './huddle';
 import type { Me } from '../lib/api';
 import { go, href } from '../lib/route';
 import type { SpaceTab } from '../lib/route';
-import { timeAgo, useNow } from '../lib/time';
-import { Avatar, Loading, Sheet, Toggle } from '../ui/bits';
+import { useNow } from '../lib/time';
+import { Loading, Sheet, Toggle } from '../ui/bits';
 import { Alert, Field } from '../ui/fields';
 import { actionsFor, sortTasks, useSpace } from './data';
 import type { Actions, SpaceView } from './data';
 import { useAction } from './parts';
 import { AddPerson, People, PersonSheet } from './People';
-import { Tasks } from './Tasks';
+import { Requests } from './Requests';
 import { Workflows } from './Workflows';
 import type { Drafts } from './Workflows';
 import './spaces.css';
 import './hud.css';
+import './shell.css';
 
 // 3D is big, so it comes after everything else is already on the screen.
 const Stage = lazy(() => import('./Stage'));
@@ -41,7 +42,6 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const [nudge, setNudge] = useState(0);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
-  const [panel, setPanel] = useState(false);
   const [shownId, setShownId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
@@ -61,10 +61,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   }
   if (!view) return <Loading label="Opening the space" />;
 
-  const onlyMe = view.members.length < 2;
   const { drafts: plans, mine } = sortTasks(view);
   const waiting = plans.length + mine.length;
-  const open = view.tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
   const add =
     view.isOwner && !view.demo
       ? () => {
@@ -78,67 +76,48 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const autoFocus = focusOf(view, shown, states);
   // What you clicked stays open while it takes part; otherwise it follows the conversation.
   const focus = focusId && (!shown || states.get(focusId)?.involved) ? focusId : autoFocus;
-  const huddle = huddleOf(view, states, shown?.status ?? null, focus, now);
-
-  const openTab = (next: SpaceTab) => {
-    go({ page: 'space', id, tab: next });
+  const speaking = speakersOf(view, states, now);
+  const huddle = huddleOf(view, states, shown?.status ?? null, focus, speaking, now);
+  const open = list.filter((x) => x.open).length;
+  const show = (next: string) => {
+    setShownId(next);
+    setFocusId(null);
   };
+  const tabs: { tab: SpaceTab; label: string; count?: number; hot?: boolean }[] = [
+    { tab: 'world', label: 'Town' },
+    { tab: 'requests', label: 'Requests', count: waiting || open || undefined, hot: waiting > 0 },
+    { tab: 'workflows', label: 'Workflows', count: view.workflows.length || undefined },
+    { tab: 'people', label: 'People', count: view.members.length },
+  ];
 
   return (
-    <div className={`hud on-${tab} ${panel ? 'panel-open' : ''}`}>
-      <Suspense fallback={<div className="street-stage street-wait" />}>
-        <Stage
-          view={view}
-          states={states}
-          huddle={huddle}
-          focus={focus}
-          from={shown?.from ?? null}
-          chosen={focusId}
-          onPerson={(id) => {
-            setFocusId(id);
-          }}
-          onHuddle={() => {
-            setNudge((n) => n + 1);
-          }}
-        />
-      </Suspense>
+    <div className={`hud shell on-${tab}`}>
+      <header className="shell-top">
+        <a className="shell-space" href={href({ page: 'spaces' })} title="Your other spaces">
+          <span className="hud-mark" aria-hidden="true" />
+          <span>
+            <strong>
+              {view.name} <ChevronsUpDown size={13} />
+            </strong>
+            <small>
+              <i className={view.live ? 'live' : ''} />
+              {view.live ? 'Live' : view.demo ? 'Demo' : 'Practice'} · {view.members.length} {view.members.length === 1 ? 'person' : 'people'}
+              {!connected && ' · reconnecting…'}
+            </small>
+          </span>
+        </a>
 
-      <header className="hud-top">
-        <div className="hud-title">
-          <a className="hud-space" href={href({ page: 'spaces' })} title="Your other spaces">
-            <span className="hud-mark" aria-hidden="true" />
-            <strong>{view.name}</strong>
-            <ChevronsUpDown size={14} />
-          </a>
-          <p className="hud-sub">
-            <i className={view.live ? 'live' : ''} />
-            {view.live ? 'Live' : view.demo ? 'Demo' : 'Practice'} · {view.members.length} {view.members.length === 1 ? 'person' : 'people'}
-            {open > 0 && ` · ${open} under way`}
-            {!connected && ' · reconnecting…'}
-          </p>
-          <button
-            type="button"
-            className={`hud-tasks ${waiting > 0 ? 'hot' : ''} ${panel ? 'on' : ''}`}
-            aria-expanded={panel}
-            onClick={() => {
-              setPanel(!panel);
-            }}
-          >
-            <ListTodo size={15} />
-            {waiting > 0 ? `${waiting} ${waiting === 1 ? 'thing needs' : 'things need'} you` : open > 0 ? 'What’s happening' : 'Tasks'}
-          </button>
-        </div>
+        <nav className="shell-tabs" aria-label="Parts of this space">
+          {tabs.map((t) => (
+            <a key={t.tab} href={href({ page: 'space', id, tab: t.tab })} className={tab === t.tab ? 'on' : ''} aria-current={tab === t.tab ? 'page' : undefined}>
+              {t.label}
+              {t.count !== undefined && <b className={t.hot ? 'hot' : ''}>{t.count}</b>}
+            </a>
+          ))}
+        </nav>
 
-        <nav className="hud-nav" aria-label="Parts of this space">
-          <a className="hud-faces" href={href({ page: 'space', id, tab: tab === 'people' ? 'world' : 'people' })} title="People" aria-label="People">
-            {view.members.slice(0, 5).map((m) => (
-              <Avatar key={m.id} name={m.name} size={30} />
-            ))}
-            {view.members.length > 5 && <b>+{view.members.length - 5}</b>}
-          </a>
-          <a className={`hud-icon ${tab === 'workflows' ? 'on' : ''}`} href={href({ page: 'space', id, tab: tab === 'workflows' ? 'world' : 'workflows' })} title="Workflows" aria-label="Workflows">
-            <Workflow size={17} />
-          </a>
+        <div className="shell-end">
+          <CallPill view={view} states={states} nudge={nudge} />
           {view.isOwner && (
             <button
               type="button"
@@ -162,106 +141,78 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
               <LogOut size={16} />
             </button>
           )}
-        </nav>
+        </div>
       </header>
 
-      <AnimatePresence>
-        {panel && (
-          <motion.section
-            className="hud-panel"
-            aria-label="Tasks"
-            initial={{ opacity: 0, x: -24 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -24 }}
-            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div className="hud-panel-head">
-              <strong>{waiting > 0 ? 'Needs you' : 'What’s happening'}</strong>
-              <button
-                type="button"
-                className="hud-icon small"
-                aria-label="Close"
-                onClick={() => {
-                  setPanel(false);
-                }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="hud-scroll">
-              {onlyMe ? (
-                <div className="first-steps">
-                  <h2>Your space is ready. Now invite your people.</h2>
-                  <p>Everyone you add stands in the circle around Huddle. When Huddle calls or texts them, you’ll see it happen, read what they say, and see who is on the way.</p>
-                  {add && (
-                    <button type="button" className="btn btn-primary" onClick={add}>
-                      <Plus size={15} /> Add your first person
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <Tasks view={view} actions={actions} onPerson={setPerson} />
-              )}
-              <History view={view} />
-            </div>
-          </motion.section>
-        )}
-      </AnimatePresence>
-
-      {tab === 'world' && (
-        <Live
-          view={view}
-          actions={actions}
-          list={list}
-          shown={shown}
-          onShow={(id) => {
-            setShownId(id);
-            setFocusId(null);
-          }}
-          states={states}
-          focus={focus}
-          onFocus={setFocusId}
-          onProfile={setProfile}
-          onTasks={() => {
-            setPanel(true);
-          }}
-        />
-      )}
-
-      <div className="hud-ask hud-call">
-        <CallCard view={view} states={states} nudge={nudge} />
-      </div>
-
-      {tab !== 'world' && (
-        <div className="hud-overlay" role="dialog" aria-label={tab === 'people' ? 'People' : 'Workflows'}>
-          <div className="hud-overlay-head">
-            <button
-              type="button"
-              className="hud-icon"
-              aria-label="Close"
-              title="Close"
-              onClick={() => {
-                openTab('world');
-              }}
-            >
-              <X size={17} />
-            </button>
-          </div>
-          <div className={`hud-overlay-body on-${tab}`}>
-            {tab === 'people' && <People view={view} onPerson={setPerson} onAdd={add} />}
-            {tab === 'workflows' && (
-              <Workflows
+      <main className="shell-main">
+        {tab === 'world' && (
+          <>
+            <Suspense fallback={<div className="street-stage street-wait" />}>
+              <Stage
                 view={view}
-                actions={actions}
-                drafts={drafts}
-                onDraft={(key, draft) => {
-                  setDrafts((d) => ({ ...d, [key]: draft ?? undefined }));
+                states={states}
+                huddle={huddle}
+                speaking={speaking}
+                focus={focus}
+                from={shown?.from ?? null}
+                chosen={focusId}
+                onPerson={(next) => {
+                  setFocusId(next);
+                }}
+                onHuddle={() => {
+                  setNudge((n) => n + 1);
                 }}
               />
-            )}
+            </Suspense>
+            <Live
+              view={view}
+              actions={actions}
+              list={list}
+              shown={shown}
+              onShow={show}
+              states={states}
+              focus={focus}
+              onFocus={setFocusId}
+              onProfile={setProfile}
+              onAdd={add}
+              onTasks={() => {
+                if (shown) go({ page: 'space', id, tab: 'requests' });
+              }}
+            />
+          </>
+        )}
+        {tab === 'requests' && (
+          <Requests
+            view={view}
+            actions={actions}
+            list={list}
+            shown={shown}
+            onShow={show}
+            states={states}
+            focus={focus}
+            onFocus={setFocusId}
+            onProfile={setProfile}
+            onPerson={setPerson}
+          />
+        )}
+        {tab === 'workflows' && (
+          <div className="shell-page full">
+            <Workflows
+              view={view}
+              actions={actions}
+              drafts={drafts}
+              onDraft={(key, draft) => {
+                setDrafts((d) => ({ ...d, [key]: draft ?? undefined }));
+              }}
+            />
           </div>
-        </div>
-      )}
+        )}
+        {tab === 'people' && (
+          <div className="shell-page">
+            <People view={view} onPerson={setPerson} onAdd={add} />
+          </div>
+        )}
+      </main>
 
       <PersonSheet
         view={view}
@@ -296,23 +247,6 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   );
 }
 
-function History({ view }: { view: SpaceView }) {
-  const now = useNow();
-  return (
-    <details className="history">
-      <summary>What happened</summary>
-      <ol>
-        {view.events.map((e) => (
-          <li key={e.id} className={`event-${e.type}`}>
-            <span>{e.text}</span>
-            <small>{timeAgo(e.at, now)}</small>
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
 /** E.164 to how people write it: +1 (555) 010-2030, or spaced groups elsewhere. */
 function spoken(number: string): string {
   const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number);
@@ -321,53 +255,35 @@ function spoken(number: string): string {
 }
 
 /**
- * Huddle is a phone number. Nobody types here: you call, say what you need, and watch the town
- * do it. While you are on the phone, this shows that the call is live.
+ * Huddle is a phone number, so nobody types here: you call, say what you need, and watch the town
+ * do it. This says which number to call, and turns live while you are on the phone.
  */
-function CallCard({ view, states, nudge }: { view: SpaceView; states: Map<string, PersonState>; nudge: number }) {
-  const me = view.members.find((m) => m.id === view.me);
-  const onCall = states.get(view.me)?.kind === 'on-call';
-  const number = view.number ? spoken(view.number) : null;
-  const from = me?.phoneEnd ? `from your phone ending ${me.phoneEnd}` : 'from the phone number in your profile';
-
-  if (onCall) {
+function CallPill({ view, states, nudge }: { view: SpaceView; states: Map<string, PersonState>; nudge: number }) {
+  if (states.get(view.me)?.kind === 'on-call') {
     return (
-      <div className="call-card live-call" role="status">
-        <span className="call-icon">
-          <PhoneCall size={18} />
-        </span>
-        <div>
-          <strong>You’re on the phone with Huddle</strong>
-          <p>Everything you agree on happens here as you talk.</p>
-        </div>
-      </div>
+      <span className="call-pill live-call" role="status">
+        <PhoneCall size={15} />
+        On the phone with Huddle
+      </span>
     );
   }
-  let note: string;
-  if (view.demo) note = 'This is a demo town: people here answer by themselves. Make your own space to call Huddle for real.';
-  else if (!view.live) note = 'This space is in practice. Go live in Settings, then call Huddle and say what you need.';
-  else note = `Call ${from} and say what you need. Huddle calls the right people, and you watch it happen here.`;
+  const number = view.number ? spoken(view.number) : null;
+  // A new key replays the flash each time Huddle is clicked in the town.
+  const key = String(nudge);
+  const flash = nudge > 0 ? 'flash' : '';
+  if (view.live && !view.demo && number) {
+    return (
+      <a key={key} className={`call-pill ${flash}`} href={`tel:${view.number}`} title="Call Huddle and say what you need">
+        <Phone size={15} />
+        Call Huddle <b>{number}</b>
+      </a>
+    );
+  }
   return (
-    // A new key replays the flash each time Huddle is clicked.
-    <div key={nudge} className={`call-card ${nudge > 0 ? 'flash' : ''}`}>
-      <span className="call-icon">
-        <Phone size={18} />
-      </span>
-      <div>
-        <strong>
-          {number && view.live && !view.demo ? (
-            <>
-              Call Huddle <a href={`tel:${view.number}`}>{number}</a>
-            </>
-          ) : number ? (
-            <>Huddle’s number is {number}</>
-          ) : (
-            'Huddle answers on the phone'
-          )}
-        </strong>
-        <p>{note}</p>
-      </div>
-    </div>
+    <span key={key} className={`call-pill quiet ${flash}`} title={view.demo ? 'Make your own space to call Huddle for real' : 'Go live in Settings to take calls'}>
+      <Phone size={15} />
+      {view.demo ? 'Demo · people answer by themselves' : 'Practice · go live to take calls'}
+    </span>
   );
 }
 
@@ -504,15 +420,35 @@ function SpaceSettings({ view, actions }: { view: SpaceView; actions: Actions })
   );
 }
 
+/** About how long Huddle takes to say a line out loud. */
+const speechMs = (text: string): number => Math.min(14_000, Math.max(1500, text.length * 65));
+
+/**
+ * Who is speaking on a call right now, from the words as they arrive: Huddle while its last line
+ * is being said, otherwise the person on the phone with it, just after they said something.
+ */
+function speakersOf(view: SpaceView, states: Map<string, PersonState>, now: Date): Set<string> {
+  const speaking = new Set<string>();
+  for (const member of view.members) {
+    if (states.get(member.id)?.kind !== 'on-call') continue;
+    const last = view.messages.findLast((m) => m.memberId === member.id && m.channel === 'call');
+    if (!last) continue;
+    const ago = now.getTime() - Date.parse(last.at);
+    if (last.from === 'huddle' && ago < speechMs(last.text)) speaking.add(HUDDLE);
+    if (last.from === 'member' && ago < 3000) speaking.add(member.id);
+  }
+  return speaking;
+}
+
 /** What Huddle is doing, from who it is talking with, and the last thing it said. */
-function huddleOf(view: SpaceView, states: Map<string, PersonState>, status: string | null, focus: string | null, now: Date): HuddleState {
+function huddleOf(view: SpaceView, states: Map<string, PersonState>, status: string | null, focus: string | null, speaking: Set<string>, now: Date): HuddleState {
   const name = (id: string) => (id === view.me ? 'you' : (view.members.find((m) => m.id === id)?.name ?? 'someone'));
   const onCall = view.members.filter((m) => states.get(m.id)?.kind === 'on-call').map((m) => name(m.id));
   const ringing = view.members.filter((m) => states.get(m.id)?.kind === 'ringing').map((m) => name(m.id));
-  const line = onCall.length > 0 ? `Talking with ${onCall.join(' and ')}` : ringing.length > 0 ? `Calling ${ringing.join(' and ')}…` : status ? 'Keeping track' : 'Listening';
-  const said = [...view.messages].reverse().find((m) => m.from === 'huddle' && m.memberId === focus && m.channel === 'call');
+  const line = onCall.length > 0 ? `On the phone with ${onCall.join(' and ')}` : ringing.length > 0 ? `Calling ${ringing.join(' and ')}…` : status ? 'Keeping track' : 'Waiting for a call';
+  const said = view.messages.findLast((m) => m.from === 'huddle' && m.memberId === focus && m.channel === 'call');
   const fresh = said && now.getTime() - Date.parse(said.at) < 25_000;
-  return { line, quote: fresh ? shorten(said.text) : null, talking: onCall.length > 0 };
+  return { line, quote: fresh ? shorten(said.text) : null, talking: speaking.has(HUDDLE), onCall: onCall.length > 0 || ringing.length > 0 };
 }
 
 const shorten = (text: string): string => (text.length > 120 ? `${text.slice(0, 119).trimEnd()}…` : text);

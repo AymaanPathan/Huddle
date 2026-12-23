@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export const STEPS = ['info', 'people', 'workflows', 'activity'] as const;
 export type Step = (typeof STEPS)[number];
-const SPACE_TABS = ['world', 'people', 'workflows'] as const;
+const SPACE_TABS = ['world', 'requests', 'workflows', 'people'] as const;
 export type SpaceTab = (typeof SPACE_TABS)[number];
 
 export type Route =

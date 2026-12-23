@@ -10,6 +10,8 @@ import type { Model } from '../street/Actor.tsx';
 import type { Glow, Move, Person } from '../street/story.ts';
 import type { SpaceView } from './data';
 import { COLOR } from './colors';
+import { HUDDLE } from './huddle';
+import type { HuddleState } from './huddle';
 import { chooseModels } from './models';
 import type { Kind, PersonState } from './situation';
 import { FLOOR, onLot, route, SPOTS, townFor, Way } from './world/layout';
@@ -22,18 +24,15 @@ import { Town } from './world/Town';
 // along the way as the time they gave, and stays there with them. Nothing moves unless a call or a
 // text said so, so the town always matches what really happened.
 
-export const HUDDLE = 'huddle';
-
-export interface HuddleState {
-  line: string;
-  quote: string | null;
-  talking: boolean;
-}
+export { HUDDLE } from './huddle';
+export type { HuddleState } from './huddle';
 
 interface Props {
   view: SpaceView;
   states: Map<string, PersonState>;
   huddle: HuddleState;
+  /** Who is speaking on a call right now, Huddle included. */
+  speaking: Set<string>;
   /** The person whose conversation is open. */
   focus: string | null;
   /** Who asked for help in the situation shown. */
@@ -48,7 +47,7 @@ interface Props {
 const GLOW: Partial<Record<Kind, Glow>> = { ringing: 'ringing', 'on-call': 'call', there: 'yes', yes: 'yes', coming: 'yes' };
 
 /** How each state looks: where they are, and what they do there. */
-function poseOf(kind: Kind | 'huddle', talking: boolean): Pick<Person, 'move' | 'talking' | 'holding'> {
+function poseOf(kind: Kind | 'huddle' | 'huddle-call', talking: boolean): Pick<Person, 'move' | 'talking' | 'holding'> {
   switch (kind) {
     case 'on-call':
       return { move: 'phone', talking, holding: 'phone' };
@@ -66,6 +65,8 @@ function poseOf(kind: Kind | 'huddle', talking: boolean): Pick<Person, 'move' | 
       return { move: 'talk', talking: false, holding: null };
     case 'huddle':
       return { move: talking ? 'talk' : 'idle', talking, holding: null };
+    case 'huddle-call':
+      return { move: 'phone', talking, holding: 'phone' };
     default:
       return { move: 'sit', talking: false, holding: null };
   }
@@ -145,7 +146,7 @@ interface SceneProps extends Props {
 const HUB_HEAD = new THREE.Vector3(0, 2.4, 0);
 const headAt = ([x, z]: Point): THREE.Vector3 => new THREE.Vector3(x, 1.9, z);
 
-function Scene({ view, states, huddle, from, chosen, onPerson, onHuddle, anchors, free, onFree, onDrawn }: SceneProps) {
+function Scene({ view, states, huddle, speaking, from, chosen, onPerson, onHuddle, anchors, free, onFree, onDrawn }: SceneProps) {
   const frames = useRef(0);
   const point = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ camera, size }) => {
@@ -174,14 +175,18 @@ function Scene({ view, states, huddle, from, chosen, onPerson, onHuddle, anchors
 
   // People are read on every frame, so each keeps one object that is changed in place.
   const [people] = useState(() => new Map<string, Person>());
-  const personOf = (id: string, at: Point, facing: number, kind: Kind | 'huddle', talking: boolean): Person => {
+  const personOf = (id: string, at: Point, facing: number, kind: Kind | 'huddle' | 'huddle-call', talking: boolean): Person => {
     const person = people.get(id) ?? { at, facing, move: 'idle' as Move, path: null, walk: 0, talking: false, holding: null };
     Object.assign(person, { at, facing, path: null }, poseOf(kind, talking));
     people.set(id, person);
     return person;
   };
 
-  const huddlePerson = personOf(HUDDLE, [0, 0.6], 0, 'huddle', huddle.talking);
+  // Huddle faces whoever it is on the phone with.
+  const talkingTo = view.members.find((m) => states.get(m.id)?.kind === 'on-call' || states.get(m.id)?.kind === 'ringing');
+  const talkingLot = talkingTo ? homeOf.get(talkingTo.id) : undefined;
+  const huddleFacing = talkingLot ? Math.atan2(talkingLot.at[0], talkingLot.at[1]) : 0;
+  const huddlePerson = personOf(HUDDLE, [0, 0.6], huddleFacing, huddle.onCall ? 'huddle-call' : 'huddle', huddle.talking);
   const fromLot = from ? homeOf.get(from) : undefined;
 
   return (
@@ -192,7 +197,7 @@ function Scene({ view, states, huddle, from, chosen, onPerson, onHuddle, anchors
         model="huddle"
         home={[0, 0.6]}
         person={() => huddlePerson}
-        glow={() => (huddle.talking ? 'call' : null)}
+        glow={() => (huddle.onCall ? 'call' : null)}
         pace={() => 1}
         ground={() => 0.24}
         onArrived={() => undefined}
@@ -219,7 +224,7 @@ function Scene({ view, states, huddle, from, chosen, onPerson, onHuddle, anchors
           at = onLot(lot, ...SPOTS.seat);
         }
         const kind = walking ? 'coming' : visiting ? 'there' : STANDING.has(state.kind) ? state.kind : state.kind === 'coming' || state.kind === 'there' ? 'yes' : 'free';
-        const person = personOf(member.id, at, facing, kind, state.kind === 'on-call');
+        const person = personOf(member.id, at, facing, kind, speaking.has(member.id));
         const way = walking ? new Way(route(lot, fromLot)) : null;
         const share = (): number => progressOf(state);
         return (
@@ -247,9 +252,11 @@ function Scene({ view, states, huddle, from, chosen, onPerson, onHuddle, anchors
             />
             <Link kind={state.kind} to={headAt(onLot(lot, ...SPOTS.stand))} />
             {way && <Trail way={way} share={share} />}
+            {speaking.has(member.id) && <Voice id={member.id} color={COLOR['on-call']} />}
           </group>
         );
       })}
+      {speaking.has(HUDDLE) && <Voice id={HUDDLE} color="#f08a4b" />}
       <Camera radius={town.radius} chosen={chosen} free={free} onFree={onFree} />
     </>
   );
@@ -292,6 +299,47 @@ function Trail({ way, share }: { way: Way; share: () => number }) {
       <Glowline curve={curve} color={COLOR.coming} strength={0.7} flow="slow" width={0.11} dashed segments={240} />
       <Glowline curve={curve} color={COLOR.coming} strength={1} flow="slow" width={0.16} progress={share} segments={240} />
     </>
+  );
+}
+
+/** Rings of sound round someone's head while they speak on a call. */
+function Voice({ id, color }: { id: string; color: string }) {
+  const group = useRef<THREE.Group>(null);
+  const rings = useMemo(
+    () =>
+      [0, 1, 2].map(() => {
+        const material = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+        return new THREE.Mesh(new THREE.RingGeometry(0.34, 0.4, 40), material);
+      }),
+    [color],
+  );
+  useEffect(
+    () => () => {
+      for (const ring of rings) {
+        ring.geometry.dispose();
+        (ring.material as THREE.Material).dispose();
+      }
+    },
+    [rings],
+  );
+  useFrame(({ camera, clock }) => {
+    const g = group.current;
+    const at = positions.get(id);
+    if (!g || !at) return;
+    g.position.set(at.x, at.y + 1.62, at.z);
+    g.quaternion.copy(camera.quaternion);
+    rings.forEach((ring, i) => {
+      const t = (clock.elapsedTime * 0.9 + i / 3) % 1;
+      ring.scale.setScalar(1 + t * 1.6);
+      (ring.material).opacity = (1 - t) * 0.75;
+    });
+  });
+  return (
+    <group ref={group} renderOrder={4}>
+      {rings.map((ring, i) => (
+        <primitive key={i} object={ring} />
+      ))}
+    </group>
   );
 }
 
@@ -362,7 +410,7 @@ const LINE_FRAGMENT = `
 const ICON: Partial<Record<Kind, typeof Phone>> = { 'on-call': Phone, ringing: PhoneIncoming, texted: MessageSquare, there: Check, done: Check };
 
 /** Name tags, as plain page elements that the scene moves to the right spot. */
-function Tags({ view, states, huddle, focus, onPerson, onHuddle, anchors }: Props & { anchors: Anchors }) {
+function Tags({ view, states, huddle, speaking, focus, onPerson, onHuddle, anchors }: Props & { anchors: Anchors }) {
   const hold = (id: string) => (el: HTMLElement | null) => {
     if (el) anchors.set(id, el);
     else anchors.delete(id);
@@ -370,7 +418,7 @@ function Tags({ view, states, huddle, focus, onPerson, onHuddle, anchors }: Prop
   return (
     <div className="stage-tags">
       <div ref={hold(HUDDLE)} className="tag-anchor">
-        <Tag name="Huddle" line={huddle.line} quote={huddle.quote} kind={null} isHuddle chosen={false} onClick={onHuddle} />
+        <Tag name="Huddle" line={huddle.line} quote={huddle.quote} kind={null} isHuddle speaking={speaking.has(HUDDLE)} chosen={false} onClick={onHuddle} />
       </div>
       {view.members.map((member) => {
         const state = states.get(member.id);
@@ -383,6 +431,7 @@ function Tags({ view, states, huddle, focus, onPerson, onHuddle, anchors }: Prop
               quote={state.quote}
               kind={state.kind}
               dim={!state.involved}
+              speaking={speaking.has(member.id)}
               chosen={focus === member.id}
               onClick={() => {
                 onPerson(member.id);
@@ -402,15 +451,16 @@ interface TagProps {
   kind: Kind | null;
   isHuddle?: boolean;
   dim?: boolean;
+  speaking?: boolean;
   chosen: boolean;
   onClick: () => void;
 }
 
 /** Name, where they stand, and what they just said. People who aren't part of it show only their name. */
-function Tag({ name, line, quote, kind, isHuddle = false, dim = false, chosen, onClick }: TagProps) {
+function Tag({ name, line, quote, kind, isHuddle = false, dim = false, speaking = false, chosen, onClick }: TagProps) {
   const Icon = kind ? ICON[kind] : undefined;
   return (
-    <div className={`ptag ${isHuddle ? 'is-huddle' : ''} ${dim ? 'dim' : ''} ${chosen ? 'chosen' : ''}`} style={{ '--state': kind ? COLOR[kind] : '#f08a4b' } as React.CSSProperties}>
+    <div className={`ptag ${isHuddle ? 'is-huddle' : ''} ${dim ? 'dim' : ''} ${chosen ? 'chosen' : ''} ${speaking ? 'speaking' : ''}`} style={{ '--state': kind ? COLOR[kind] : '#f08a4b' } as React.CSSProperties}>
       <AnimatePresence>
         {quote && !dim && (
           <motion.p
@@ -427,7 +477,17 @@ function Tag({ name, line, quote, kind, isHuddle = false, dim = false, chosen, o
       </AnimatePresence>
       <button type="button" className="ptag-name" onClick={onClick} title={isHuddle ? 'How to reach Huddle' : `See ${name}`}>
         <strong>
-          {Icon ? <Icon size={12} /> : <i className="dot" />}
+          {speaking ? (
+            <span className="voice-bars" aria-label="Speaking">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : Icon ? (
+            <Icon size={12} />
+          ) : (
+            <i className="dot" />
+          )}
           {name}
         </strong>
         {!dim && <span>{line}</span>}
@@ -476,11 +536,15 @@ function Camera({ radius, chosen, free, onFree }: { radius: number; chosen: stri
       makeDefault
       mouseButtons={buttons}
       smoothTime={0.8}
-      minDistance={5}
+      minDistance={4}
       maxDistance={radius * 7}
       minPolarAngle={0.15}
       maxPolarAngle={1.35}
-      dollySpeed={0.5}
+      dollySpeed={2.2}
+      dollyToCursor
+      truckSpeed={2.5}
+      azimuthRotateSpeed={0.6}
+      polarRotateSpeed={0.6}
       draggingSmoothTime={0.12}
       onControlStart={onFree}
     />

@@ -1,4 +1,4 @@
-import { Check, MessageSquare, Phone, UserRound } from 'lucide-react';
+import { Check, MessageSquare, Phone, Plus, UserRound } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { clock } from '../lib/time';
@@ -13,62 +13,103 @@ import type { PersonState, Situation } from './situation';
 // The live side of the screen: what was asked, how far it got, the call as it is spoken,
 // and what happened, one plain sentence at a time.
 
-interface Props {
+interface DetailProps {
   view: SpaceView;
   actions: Actions;
-  list: Situation[];
-  shown: Situation | null;
-  onShow: (id: string) => void;
+  s: Situation;
   states: Map<string, PersonState>;
   focus: string | null;
   onFocus: (id: string) => void;
   onProfile: (id: string) => void;
+  /** Where the steps of a request are, to choose someone by hand. */
   onTasks: () => void;
 }
 
-export function Live({ view, actions, list, shown, onShow, states, focus, onFocus, onProfile, onTasks }: Props) {
-  const nameOf = (id: string | null) => (id === view.me ? 'You' : (view.members.find((m) => m.id === id)?.name ?? 'Someone'));
-  const involved = shown ? view.members.filter((m) => states.get(m.id)?.involved) : [];
+interface Props extends Omit<DetailProps, 's'> {
+  list: Situation[];
+  shown: Situation | null;
+  onShow: (id: string) => void;
+  onAdd: (() => void) | null;
+}
 
+const nameIn = (view: SpaceView, id: string | null) => (id === view.me ? 'You' : (view.members.find((m) => m.id === id)?.name ?? 'Someone'));
+
+/** Beside the town: what is going on right now, and the one you are looking at, in full. */
+export function Live({ view, list, shown, onShow, onAdd, ...rest }: Props) {
+  const open = list.filter((s) => s.open);
+  const rows = open.length > 0 ? open : list.slice(0, 3);
   return (
     <aside className="live" aria-label="What is happening">
-      {list.length > 1 && (
-        <div className="live-switch" role="tablist" aria-label="Requests">
-          {list.slice(0, 6).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="tab"
-              aria-selected={s.id === shown?.id}
-              className={`${s.id === shown?.id ? 'on' : ''} ${s.open ? '' : 'over'} ${s.stuck ? 'stuck' : ''}`}
-              onClick={() => {
-                onShow(s.id);
-              }}
-            >
-              <i />
-              {s.title}
-            </button>
+      {rows.length > 1 && (
+        <div className="live-list" role="tablist" aria-label="Requests">
+          {rows.slice(0, 5).map((s) => (
+            <RequestRow key={s.id} view={view} s={s} on={s.id === shown?.id} onClick={() => {
+              onShow(s.id);
+            }} />
           ))}
         </div>
       )}
+      {shown ? <Detail view={view} s={shown} {...rest} /> : <Quiet view={view} onAdd={onAdd} />}
+    </aside>
+  );
+}
 
-      {shown ? (
-        <Header view={view} actions={actions} s={shown} from={nameOf(shown.from)} onTasks={onTasks} />
-      ) : (
-        <div className="live-head quiet">
-          <p className="live-kicker">
-            <span className="live-dot calm" /> All quiet
-          </p>
-          <h2>Nothing needs anyone right now</h2>
-          <p className="live-status">
-            {view.number
-              ? `When someone calls or texts ${view.number}, you’ll see it here as it happens: who Huddle calls, what they say, and who is on the way.`
-              : 'Ask Huddle below, or press the phone to practise a call. You’ll see who Huddle asks, what they say, and who is on the way.'}
-          </p>
+/** One request in a list: where it stands, and how far it got. */
+export function RequestRow({ view, s, on, onClick }: { view: SpaceView; s: Situation; on: boolean; onClick: () => void }) {
+  const tone = !s.open ? 'over' : s.stuck || s.draft ? 'stuck' : 'open';
+  return (
+    <button type="button" role="tab" aria-selected={on} className={`request-row ${tone} ${on ? 'on' : ''}`} onClick={onClick}>
+      <i className="request-dot" />
+      <span className="request-text">
+        <b>{s.title}</b>
+        <small>
+          {nameIn(view, s.from)} · {s.status}
+        </small>
+      </span>
+      <span className="request-steps" aria-label={`${String(s.step + 1)} of ${String(STEPS.length)}`}>
+        {STEPS.map((label, i) => (
+          <i key={label} className={i <= s.step ? 'past' : ''} />
+        ))}
+      </span>
+    </button>
+  );
+}
+
+/** Nothing is going on: how to start something. */
+function Quiet({ view, onAdd }: { view: SpaceView; onAdd: (() => void) | null }) {
+  const alone = view.members.length < 2;
+  return (
+    <div className="live-head quiet">
+      <p className="live-kicker">
+        <span className="live-dot calm" /> All quiet
+      </p>
+      <h2>{alone ? 'Now add your people' : 'Nothing needs anyone right now'}</h2>
+      <p className="live-status">
+        {alone
+          ? 'Everyone you add gets a house in the town. When Huddle calls them, you see them answer, and walk over when they help.'
+          : view.number && view.live
+            ? `Call or text ${view.number} and say what you need. Huddle finds who can help, and you watch it happen here.`
+            : 'When someone calls Huddle and asks for help, you see it here as it happens: who Huddle calls, what they say, and who is on the way.'}
+      </p>
+      {alone && onAdd && (
+        <div className="live-actions">
+          <button type="button" className="btn btn-primary btn-small" onClick={onAdd}>
+            <Plus size={14} /> Add a person
+          </button>
         </div>
       )}
+    </div>
+  );
+}
 
-      {shown && involved.length > 0 && (
+/** One request in full: what was asked, how far it got, who takes part, the call, and what happened. */
+export function Detail({ view, actions, s, states, focus, onFocus, onProfile, onTasks }: DetailProps) {
+  const involved = view.members.filter((m) => states.get(m.id)?.involved);
+  const shownFocus = focus && involved.some((m) => m.id === focus) ? focus : (involved[0]?.id ?? null);
+  return (
+    <>
+      <Header view={view} actions={actions} s={s} from={nameIn(view, s.from)} onTasks={onTasks} />
+      {involved.length > 0 && (
         <div className="live-people" role="tablist" aria-label="People in this">
           {involved.map((m) => {
             const state = states.get(m.id);
@@ -78,8 +119,8 @@ export function Live({ view, actions, list, shown, onShow, states, focus, onFocu
                 key={m.id}
                 type="button"
                 role="tab"
-                aria-selected={focus === m.id}
-                className={focus === m.id ? 'on' : ''}
+                aria-selected={shownFocus === m.id}
+                className={shownFocus === m.id ? 'on' : ''}
                 style={{ '--state': COLOR[state.kind] } as React.CSSProperties}
                 onClick={() => {
                   onFocus(m.id);
@@ -87,7 +128,7 @@ export function Live({ view, actions, list, shown, onShow, states, focus, onFocu
               >
                 <Avatar name={m.name} size={26} />
                 <span>
-                  <b>{nameOf(m.id)}</b>
+                  <b>{nameIn(view, m.id)}</b>
                   <small>{state.line}</small>
                 </span>
               </button>
@@ -95,11 +136,19 @@ export function Live({ view, actions, list, shown, onShow, states, focus, onFocu
           })}
         </div>
       )}
-
-      {focus && <Conversation view={view} actions={actions} member={focus} s={shown} state={states.get(focus) ?? null} name={nameOf(focus)} onProfile={onProfile} />}
-
-      {shown && <Story view={view} s={shown} />}
-    </aside>
+      {shownFocus && (
+        <Conversation
+          view={view}
+          actions={actions}
+          member={shownFocus}
+          s={s}
+          state={states.get(shownFocus) ?? null}
+          name={nameIn(view, shownFocus)}
+          onProfile={onProfile}
+        />
+      )}
+      <Story view={view} s={s} />
+    </>
   );
 }
 

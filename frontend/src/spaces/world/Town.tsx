@@ -519,13 +519,14 @@ function Clouds({ extent }: { extent: number }) {
     const puffs: THREE.Matrix4[] = [];
     for (let c = 0; c < 9; c++) {
       const t = random() * Math.PI * 2;
-      const r = extent * (0.5 + random() * 1.4);
+      // Far out round the edge, so they are never between the camera and the town.
+      const r = extent * (2.6 + random() * 1.6);
       const cx = Math.sin(t) * r;
       const cz = Math.cos(t) * r;
-      const y = 26 + random() * 10;
+      const y = 34 + random() * 16;
       for (let k = 0; k < 5; k++) {
-        const s = 2.2 + random() * 2.4;
-        puffs.push(new THREE.Matrix4().compose(new THREE.Vector3(cx + (k - 2) * 2.4, y + random() * 1.2, cz + (random() - 0.5) * 3), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.62, s)));
+        const s = 4 + random() * 4;
+        puffs.push(new THREE.Matrix4().compose(new THREE.Vector3(cx + (k - 2) * 4.5, y + random() * 1.2, cz + (random() - 0.5) * 3), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.62, s)));
       }
     }
     const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#ffffff', emissiveIntensity: 0.35, fog: false }), puffs.length);

@@ -1,0 +1,567 @@
+/* The space as a product: one bar on top with the tabs and the number to call, and under it the
+   town with a docked panel, or a plain page. Nothing floats over the town except the name tags. */
+
+.shell {
+  --top-h: 64px;
+  --live-w: 400px;
+  --line: rgba(42, 34, 25, 0.09);
+  --paper: #fffdf9;
+  background: var(--paper);
+}
+
+/* ── The bar on top ──────────────────────────────────── */
+
+.shell-top {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--top-h);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 0 18px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  z-index: 5;
+}
+
+.shell-space {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.shell-space > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.shell-space strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.shell-space strong svg {
+  color: var(--ink-soft);
+}
+
+.shell-space small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shell-space small i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #cfc6b8;
+}
+
+.shell-space small i.live {
+  background: #22b07d;
+  box-shadow: 0 0 0 3px rgba(34, 176, 125, 0.2);
+}
+
+.shell-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(42, 34, 25, 0.05);
+}
+
+.shell-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.shell-tabs a:hover {
+  color: var(--ink);
+}
+
+.shell-tabs a.on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(60, 40, 20, 0.08), 0 2px 8px rgba(60, 40, 20, 0.06);
+}
+
+.shell-tabs b {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(42, 34, 25, 0.08);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.shell-tabs b.hot {
+  background: #f08a4b;
+  color: #fff;
+}
+
+.shell-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The number to call. */
+.call-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 999px;
+  background: #2a2219;
+  color: #fff6ea;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.call-pill b {
+  font-variant-numeric: tabular-nums;
+}
+
+.call-pill.quiet {
+  background: rgba(42, 34, 25, 0.06);
+  color: var(--ink-soft);
+}
+
+.call-pill.live-call {
+  background: #22b07d;
+  color: #fff;
+  animation: call-ring 1.6s ease-in-out infinite;
+}
+
+.call-pill.flash {
+  animation: call-flash 1.4s var(--ease);
+}
+
+@keyframes call-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(240, 138, 75, 0);
+  }
+  30% {
+    box-shadow: 0 0 0 6px rgba(240, 138, 75, 0.5);
+  }
+}
+
+@keyframes call-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 176, 125, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(34, 176, 125, 0);
+  }
+}
+
+/* ── Under the bar ───────────────────────────────────── */
+
+.shell-main {
+  position: absolute;
+  inset: var(--top-h) 0 0;
+  overflow: hidden;
+}
+
+/* The town, with what is happening docked on the right. */
+.shell .stage {
+  inset: 0 var(--live-w) 0 0;
+}
+
+.shell.on-world .live {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--live-w);
+  padding: 18px 18px 24px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--paper);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.shell .street-follow {
+  left: 50%;
+  bottom: 22px;
+}
+
+/* Plain pages: people, and the workflow builder. */
+.shell-page {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.shell-page.full {
+  overflow: hidden;
+}
+
+/* ── Requests in a list ──────────────────────────────── */
+
+.live-list {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.request-row {
+  --tone: #22b07d;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.request-row:hover {
+  background: rgba(42, 34, 25, 0.04);
+}
+
+.request-row.on {
+  background: #fff;
+  border-color: var(--line);
+  box-shadow: 0 2px 10px rgba(60, 40, 20, 0.07);
+}
+
+.request-row.stuck {
+  --tone: #f08a4b;
+}
+
+.request-row.over {
+  --tone: #b9b0a3;
+}
+
+.request-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 20%, transparent);
+}
+
+.request-text {
+  display: grid;
+  min-width: 0;
+}
+
+.request-text b {
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.request-text small {
+  color: var(--ink-soft);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.request-steps {
+  display: flex;
+  gap: 3px;
+}
+
+.request-steps i {
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(42, 34, 25, 0.12);
+}
+
+.request-steps i.past {
+  background: var(--tone);
+}
+
+/* ── The requests page ───────────────────────────────── */
+
+.requests {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) 1fr;
+  height: 100%;
+}
+
+.requests-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 24px 40px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.page-head p {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.requests-group {
+  display: grid;
+  gap: 4px;
+}
+
+.requests-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.requests-group h2 span {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(42, 34, 25, 0.07);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.requests-group.strong h2 {
+  color: #c4612a;
+}
+
+.requests-none {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.how-to-ask {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fbf3e8;
+}
+
+.how-to-ask strong {
+  font-size: 14px;
+}
+
+.how-to-ask strong a {
+  color: inherit;
+}
+
+.how-to-ask p {
+  margin: 3px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.call-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #2a2219;
+  color: #fff6ea;
+}
+
+/* The detail reuses the live panel's parts, as a page column. */
+.shell .requests-detail.live {
+  position: static;
+  width: auto;
+  max-width: 760px;
+  height: 100%;
+  padding: 28px 32px 48px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.requests-steps {
+  display: grid;
+  gap: 8px;
+}
+
+.requests-steps h3 {
+  margin: 6px 0 2px;
+  font-size: 15px;
+}
+
+/* ── Speaking on a call ──────────────────────────────── */
+
+.voice-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 12px;
+}
+
+.voice-bars i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  animation: voice 0.9s ease-in-out infinite;
+}
+
+.voice-bars i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.voice-bars i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+@keyframes voice {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.ptag.speaking .ptag-name {
+  box-shadow:
+    0 0 0 2px var(--state),
+    0 6px 18px rgba(60, 40, 20, 0.2);
+}
+
+/* ── Smaller screens ─────────────────────────────────── */
+
+@media (max-width: 1100px) {
+  .shell-top {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .call-pill b,
+  .call-pill.quiet {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .shell {
+    --top-h: 108px;
+  }
+
+  .shell-top {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: 56px 44px;
+    row-gap: 0;
+  }
+
+  .shell-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+
+  .shell .stage {
+    inset: 0 0 46% 0;
+  }
+
+  .shell.on-world .live {
+    top: 54%;
+    width: auto;
+    left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .requests {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .requests-list {
+    overflow: visible;
+    border-right: 0;
+  }
+
+  .shell .requests-detail.live {
+    height: auto;
+  }
+}
+
+/* ── The conversation, lighter ───────────────────────── */
+
+.shell .live-lines {
+  max-height: none;
+}
+
+.shell .live-lines li p {
+  padding: 8px 12px;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.shell .live-lines .from-huddle p {
+  background: #f6efe4;
+  color: var(--ink);
+  border: 1px solid rgba(42, 34, 25, 0.06);
+}
+
+.shell .live-lines .from-them p {
+  background: #2a2219;
+  color: #fff6ea;
+}
+
+.shell .live-call {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
