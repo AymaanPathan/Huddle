@@ -6,7 +6,7 @@ import { Avatar } from '../ui/bits';
 import { Alert } from '../ui/fields';
 import type { Actions, SpaceView } from './data';
 import { useAction } from './parts';
-import { COLOR } from './Stage';
+import { COLOR } from './colors';
 import { conversation, STEPS, storyOf } from './situation';
 import type { PersonState, Situation } from './situation';
 

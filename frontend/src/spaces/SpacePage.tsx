@@ -1,25 +1,23 @@
-import { ArrowUp, ChevronsUpDown, ListPlus, ListTodo, LogOut, Mic, Plus, Settings, Workflow, X } from 'lucide-react';
+import { ChevronsUpDown, ListTodo, LogOut, Phone, PhoneCall, Plus, Settings, Workflow, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Live } from './Live';
 import { focusOf, situations, stateOf } from './situation';
 import type { PersonState } from './situation';
 import type { HuddleState } from './Stage';
-import type { SyntheticEvent } from 'react';
 import type { Me } from '../lib/api';
 import { go, href } from '../lib/route';
 import type { SpaceTab } from '../lib/route';
 import { timeAgo, useNow } from '../lib/time';
 import { Avatar, Loading, Sheet, Toggle } from '../ui/bits';
 import { Alert, Field } from '../ui/fields';
-import { CallPanel } from './CallPanel';
-import { actionsFor, planFrom, sortTasks, useSpace } from './data';
-import type { Actions, PlanStep, SpaceView } from './data';
-import { PeoplePicker, TimeInput, useAction } from './parts';
+import { actionsFor, sortTasks, useSpace } from './data';
+import type { Actions, SpaceView } from './data';
+import { useAction } from './parts';
 import { AddPerson, People, PersonSheet } from './People';
 import { Tasks } from './Tasks';
 import { Workflows } from './Workflows';
-import type { Drafts, Editing } from './Workflows';
+import type { Drafts } from './Workflows';
 import './spaces.css';
 import './hud.css';
 
@@ -39,7 +37,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
   const actions = useMemo(() => actionsFor(id), [id]);
   const [person, setPerson] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [calling, setCalling] = useState(false);
+  // Clicking Huddle points at the number to call.
+  const [nudge, setNudge] = useState(0);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [settings, setSettings] = useState(false);
   const [panel, setPanel] = useState(false);
@@ -94,11 +93,12 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
           huddle={huddle}
           focus={focus}
           from={shown?.from ?? null}
+          chosen={focusId}
           onPerson={(id) => {
             setFocusId(id);
           }}
           onHuddle={() => {
-            setCalling(true);
+            setNudge((n) => n + 1);
           }}
         />
       </Suspense>
@@ -228,18 +228,8 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         />
       )}
 
-      <div className="hud-ask">
-        <AskBar
-          view={view}
-          actions={actions}
-          onCall={() => {
-            setCalling(true);
-          }}
-          onWorkflow={(next) => {
-            setDrafts((d) => ({ ...d, new: next }));
-            openTab('workflows');
-          }}
-        />
+      <div className="hud-ask hud-call">
+        <CallCard view={view} states={states} nudge={nudge} />
       </div>
 
       {tab !== 'world' && (
@@ -273,14 +263,6 @@ export function SpacePage({ id, tab, me, onLogOut }: SpacePageProps) {
         </div>
       )}
 
-      {calling && (
-        <CallPanel
-          view={view}
-          onClose={() => {
-            setCalling(false);
-          }}
-        />
-      )}
       <PersonSheet
         view={view}
         actions={actions}
@@ -331,188 +313,59 @@ function History({ view }: { view: SpaceView }) {
   );
 }
 
-const EXAMPLES = ['Someone to pick up a parcel today', 'A ride to the airport tomorrow at 9, then water my plants'];
-
-interface AskBarProps {
-  view: SpaceView;
-  actions: Actions;
-  onCall: () => void;
-  onWorkflow: (editing: Editing) => void;
+/** E.164 to how people write it: +1 (555) 010-2030, or spaced groups elsewhere. */
+function spoken(number: string): string {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(number);
+  if (us) return `+1 (${us[1] ?? ''}) ${us[2] ?? ''}-${us[3] ?? ''}`;
+  return number.replace(/^(\+\d{1,3})(\d{3,4})(\d{3})(\d+)$/, '$1 $2 $3 $4');
 }
 
-function AskBar({ view, actions, onCall, onWorkflow }: AskBarProps) {
-  const { busy, error, run, setError } = useAction();
-  const [text, setText] = useState('');
-  const [left, setLeft] = useState<string[]>([]);
-  const [byHand, setByHand] = useState(false);
+/**
+ * Huddle is a phone number. Nobody types here: you call, say what you need, and watch the town
+ * do it. While you are on the phone, this shows that the call is live.
+ */
+function CallCard({ view, states, nudge }: { view: SpaceView; states: Map<string, PersonState>; nudge: number }) {
+  const me = view.members.find((m) => m.id === view.me);
+  const onCall = states.get(view.me)?.kind === 'on-call';
+  const number = view.number ? spoken(view.number) : null;
+  const from = me?.phoneEnd ? `from your phone ending ${me.phoneEnd}` : 'from the phone number in your profile';
 
-  const submit = (e: SyntheticEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    setLeft([]);
-    run(async () => {
-      const { workflow, notSupported } = await actions.ask(text);
-      if (workflow) onWorkflow({ id: null, input: planFrom(workflow, text), left: notSupported });
-      else setLeft(notSupported);
-      setText('');
-    });
-  };
-
-  return (
-    <>
-    <form className="ask-bar" onSubmit={submit}>
-      {error && <Alert>{error}</Alert>}
-      {left.length > 0 && (
-        <div className="alert alert-warn ask-left">
-          <span>Huddle couldn’t plan this: {left.join('; ')}</span>
-          <button
-            type="button"
-            className="icon-button small"
-            aria-label="Close"
-            onClick={() => {
-              setLeft([]);
-            }}
-          >
-            <X size={13} />
-          </button>
+  if (onCall) {
+    return (
+      <div className="call-card live-call" role="status">
+        <span className="call-icon">
+          <PhoneCall size={18} />
+        </span>
+        <div>
+          <strong>You’re on the phone with Huddle</strong>
+          <p>Everything you agree on happens here as you talk.</p>
         </div>
-      )}
-      <div className="ask-line">
-        <textarea
-          rows={1}
-          value={text}
-          disabled={busy}
-          aria-label="What needs to happen?"
-          placeholder={busy ? 'Huddle is thinking…' : `Ask Huddle… ${EXAMPLES[view.tasks.length % 2] ?? ''}`}
-          onChange={(e) => {
-            setText(e.target.value);
-            setError(null);
-            e.target.style.height = 'auto';
-            e.target.style.height = `${String(Math.min(e.target.scrollHeight, 140))}px`;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) submit(e);
-          }}
-        />
-        <button
-          type="button"
-          className="ask-icon"
-          aria-label="Add a task by hand"
-          title="Add a task by hand"
-          onClick={() => {
-            setByHand(true);
-          }}
-        >
-          <ListPlus size={17} />
-        </button>
-        <button type="button" className="ask-icon ask-talk" title="Talk to Huddle" aria-label="Talk to Huddle" onClick={onCall}>
-          <Mic size={17} />
-        </button>
-        <button type="submit" className="ask-send" disabled={busy || !text.trim()} aria-label="Ask Huddle" title="Ask Huddle">
-          <ArrowUp size={17} />
-        </button>
       </div>
-    </form>
-      <Sheet
-        open={byHand}
-        title="Add a task"
-        onClose={() => {
-          setByHand(false);
-        }}
-      >
-        <HandTask
-          view={view}
-          actions={actions}
-          onDone={() => {
-            setByHand(false);
-          }}
-        />
-      </Sheet>
-    </>
-  );
-}
-
-function HandTask({ view, actions, onDone }: { view: SpaceView; actions: Actions; onDone: () => void }) {
-  const { busy, error, run } = useAction();
-  const [step, setStep] = useState<PlanStep>({ title: '', details: '', skill: '', people: [], due: null, after: [] });
-  const set = (patch: Partial<PlanStep>) => {
-    setStep((s) => ({ ...s, ...patch }));
-  };
+    );
+  }
+  let note: string;
+  if (view.demo) note = 'This is a demo town: people here answer by themselves. Make your own space to call Huddle for real.';
+  else if (!view.live) note = 'This space is in practice. Go live in Settings, then call Huddle and say what you need.';
+  else note = `Call ${from} and say what you need. Huddle calls the right people, and you watch it happen here.`;
   return (
-    <div className="sheet-body">
-      <Field
-        label="What has to be done"
-        value={step.title}
-        autoFocus
-        placeholder="Pick up the parcel"
-        onChange={(title) => {
-          set({ title });
-        }}
-      />
-      <Field
-        label="Details they need"
-        value={step.details}
-        multiline
-        placeholder="It’s at the post office on Mill Road."
-        onChange={(details) => {
-          set({ details });
-        }}
-      />
-      <PeoplePicker
-        view={view}
-        value={step.people}
-        onChange={(people) => {
-          set({ people });
-        }}
-      />
-      <div className="row">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={step.due !== null}
-            onChange={(e) => {
-              set({ due: e.target.checked ? { day: 0, time: '18:00' } : null });
-            }}
-          />
-          <span>Has a deadline</span>
-        </label>
-        {step.due && (
-          <>
-            <select
-              aria-label="Day"
-              value={step.due.day}
-              onChange={(e) => {
-                set({ due: { day: Number(e.target.value), time: step.due?.time ?? '18:00' } });
-              }}
-            >
-              {Array.from({ length: 8 }, (_, d) => (
-                <option key={d} value={d}>
-                  {d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `In ${d} days`}
-                </option>
-              ))}
-            </select>
-            <TimeInput
-              label="by"
-              value={step.due.time}
-              onChange={(time) => {
-                set({ due: { day: step.due?.day ?? 0, time } });
-              }}
-            />
-          </>
-        )}
-      </div>
-      {error && <Alert>{error}</Alert>}
-      <div className="sheet-foot">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy || !step.title.trim() || step.people.length === 0}
-          onClick={() => {
-            run(() => actions.addTask(step), onDone);
-          }}
-        >
-          {step.people[0] === view.me ? 'Add to my tasks' : 'Ask them now'}
-        </button>
+    // A new key replays the flash each time Huddle is clicked.
+    <div key={nudge} className={`call-card ${nudge > 0 ? 'flash' : ''}`}>
+      <span className="call-icon">
+        <Phone size={18} />
+      </span>
+      <div>
+        <strong>
+          {number && view.live && !view.demo ? (
+            <>
+              Call Huddle <a href={`tel:${view.number}`}>{number}</a>
+            </>
+          ) : number ? (
+            <>Huddle’s number is {number}</>
+          ) : (
+            'Huddle answers on the phone'
+          )}
+        </strong>
+        <p>{note}</p>
       </div>
     </div>
   );

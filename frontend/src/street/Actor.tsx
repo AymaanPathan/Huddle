@@ -179,8 +179,16 @@ export function Body({ id, model, home, indoors = false, person: personOf, glow:
         onArrived();
       }
     } else {
+      const [x0, z0] = [group.position.x, group.position.z];
       group.position.x = THREE.MathUtils.damp(group.position.x, person.at[0], 5, delta);
       group.position.z = THREE.MathUtils.damp(group.position.z, person.at[1], 5, delta);
+      // Moved from outside at their own pace: the steps keep up with how fast they really go.
+      const walking = person.move === 'walk' ? actions[CLIPS[body].walk] : undefined;
+      if (walking && delta > 0) {
+        const speed = Math.hypot(group.position.x - x0, group.position.z - z0) / delta;
+        s.pace += (speed - s.pace) * Math.min(1, delta * 4);
+        walking.timeScale = THREE.MathUtils.clamp(s.pace / STRIDE[body], 0.3, 1.3);
+      }
     }
     group.position.y = THREE.MathUtils.damp(group.position.y, ground(group.position.x, group.position.z), 14, delta);
     const turn = Math.atan2(Math.sin(facing - group.rotation.y), Math.cos(facing - group.rotation.y));

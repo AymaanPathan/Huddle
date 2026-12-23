@@ -21,7 +21,7 @@ export default tseslint.config(
   },
   {
     // three.js objects are moved in place on every frame. That is how it stays fast.
-    files: ['src/street/**', 'src/spaces/Stage.tsx'],
+    files: ['src/street/**', 'src/spaces/Stage.tsx', 'src/spaces/world/**'],
     rules: { 'react-hooks/immutability': 'off' },
   },
 );

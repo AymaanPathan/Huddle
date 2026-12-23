@@ -1428,3 +1428,101 @@
 .live > * {
   flex-shrink: 0;
 }
+
+/* The town: a soft sunny sky behind it while it loads. */
+.stage {
+  background: linear-gradient(#9cc3e6, #efe9dc 65%, #a9c77a);
+}
+
+.stage .street-loading {
+  background: linear-gradient(#9cc3e6, #efe9dc 70%, #c6d9a4);
+  color: #2f3a2a;
+}
+
+.stage .street-bar {
+  background: rgba(47, 58, 42, 0.16);
+}
+
+.stage .street-bar span {
+  background: #2f3a2a;
+}
+
+/* ── Calling Huddle ──────────────────────────────────────
+   Huddle is a phone number. The card says which, and turns live while you talk. */
+
+.hud-call {
+  border-radius: 22px;
+}
+
+.call-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px 12px 12px;
+  border-radius: 22px;
+}
+
+.call-card strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.call-card strong a {
+  color: inherit;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 2px solid rgba(240, 138, 75, 0.55);
+}
+
+.call-card strong a:hover {
+  border-bottom-color: #f08a4b;
+}
+
+.call-card p {
+  margin: 2px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.call-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #2a2219;
+  color: #fff6ea;
+}
+
+.call-card.flash {
+  animation: call-flash 1.4s var(--ease);
+}
+
+@keyframes call-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(240, 138, 75, 0);
+  }
+  30% {
+    box-shadow: 0 0 0 6px rgba(240, 138, 75, 0.55);
+  }
+}
+
+.call-card.live-call .call-icon {
+  background: #22b07d;
+  animation: call-ring 1.6s ease-in-out infinite;
+}
+
+@keyframes call-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 176, 125, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(34, 176, 125, 0);
+  }
+}
